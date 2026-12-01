@@ -1,0 +1,10 @@
+{
+  "name": "Batterie",
+  "beschreibung": "Ladestand und ob gerade geladen oder entladen wird.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 4,
+  "hoehe": 2,
+  "x": 5,
+  "y": 5
+}

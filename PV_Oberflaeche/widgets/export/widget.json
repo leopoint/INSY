@@ -1,0 +1,10 @@
+{
+  "name": "Datenexport",
+  "beschreibung": "Messwerte eines Zeitraums als CSV oder JSON herunterladen.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 3,
+  "hoehe": 2,
+  "x": 9,
+  "y": 5
+}

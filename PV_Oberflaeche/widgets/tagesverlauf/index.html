@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Tagesverlauf</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <script src="/static/vendor/chart.umd.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; gap:6px; }
+    .leiste { display:flex; align-items:center; gap:6px; }
+    .leiste .klein { margin-left:auto; }
+    .legende i { display:inline-block; width:10px; height:3px; border-radius:2px; margin:0 4px 2px 10px; vertical-align:middle; }
+    .flaeche { position:relative; flex:1; min-height:0; }
+  </style>
+</head>
+<body>
+  <div class="leiste">
+    <button id="zurueck" aria-label="Vortag">‹</button>
+    <input type="date" id="tag">
+    <button id="vor" aria-label="Nächster Tag">›</button>
+    <span class="klein legende"><i id="l-pv"></i>Erzeugung<i id="l-haus"></i>Verbrauch</span>
+  </div>
+  <div class="flaeche"><canvas id="diagramm"></canvas></div>
+  <script>
+    // Leistungskurve eines Tages aus /messwerte, alle 60 s neu (heute wächst die Kurve mit)
+    const tagFeld = document.getElementById("tag");
+    tagFeld.value = PV.heute();
+    const diagramm = new Chart(document.getElementById("diagramm"), {
+      type: "line",
+      data: { labels: [], datasets: [
+        { label: "Erzeugung", data: [], fill: true, borderWidth: 2, pointRadius: 0, tension: 0.3 },
+        { label: "Verbrauch", data: [], fill: false, borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
+      ] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: { legend: { display: false },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${PV.kw(c.parsed.y, 2)}` } } },
+        scales: {
+          x: { ticks: { maxTicksLimit: 7, maxRotation: 0 }, grid: { display: false } },
+          y: { beginAtZero: true, ticks: { callback: (v) => `${v / 1000} kW`, maxTicksLimit: 5 } },
+        },
+      },
+    });
+
+    function farben() {
+      const [pv, haus, text2, rand] = ["pv", "haus", "text2", "rand"].map(PV.farbe);
+      const [a, b] = diagramm.data.datasets;
+      a.borderColor = pv; a.backgroundColor = pv + "2E";
+      b.borderColor = haus;
+      for (const achse of Object.values(diagramm.options.scales)) {
+        achse.ticks.color = text2; achse.grid.color = rand; achse.border = { color: rand };
+      }
+      document.getElementById("l-pv").style.background = pv;
+      document.getElementById("l-haus").style.background = haus;
+      diagramm.update();
+    }
+    PV.beiFarben(farben);
+
+    async function laden() {
+      const werte = await PV.api(`/messwerte?von=${tagFeld.value}`);
+      diagramm.data.labels = werte.map((w) => w.zeit.slice(11, 16));
+      diagramm.data.datasets[0].data = werte.map((w) => w.p_pv_w);
+      diagramm.data.datasets[1].data = werte.map((w) => w.p_last_w);
+      diagramm.update();
+    }
+    function tagWechseln(tage) {
+      const d = new Date(tagFeld.value + "T12:00"); d.setDate(d.getDate() + tage);
+      tagFeld.value = d.toISOString().slice(0, 10);
+      laden();
+    }
+    document.getElementById("zurueck").onclick = () => tagWechseln(-1);
+    document.getElementById("vor").onclick = () => tagWechseln(1);
+    tagFeld.onchange = laden;
+    PV.alle(60, laden);
+  </script>
+</body>
+</html>

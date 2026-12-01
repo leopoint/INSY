@@ -1,0 +1,10 @@
+{
+  "name": "Tagesverlauf",
+  "beschreibung": "Erzeugung und Verbrauch eines Tages, Tag frei wählbar.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 8,
+  "hoehe": 3,
+  "x": 0,
+  "y": 2
+}

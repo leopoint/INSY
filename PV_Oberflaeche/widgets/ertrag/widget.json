@@ -1,0 +1,10 @@
+{
+  "name": "Ertrag",
+  "beschreibung": "Erzeugte kWh pro Tag, Monat oder Jahr als Balken.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 5,
+  "hoehe": 2,
+  "x": 0,
+  "y": 5
+}

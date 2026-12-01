@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Mein Widget</title>
+  <!-- Pflicht: die Hilfsbibliothek (PV.api, PV.alle, PV.beiFarben, Farben als CSS-Variablen) -->
+  <script src="/widgets/pv-widget.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; justify-content:center; gap:4px; }
+    .gross { color:var(--haus); }   /* var(--pv), var(--einspeisung), var(--netzbezug), var(--batterie) … */
+  </style>
+</head>
+<body>
+  <!--
+    So entsteht ein eigenes Widget (W3):
+      1. Diesen Ordner kopieren und umbenennen, z. B. widgets/autarkie/  (ohne "_" am Anfang)
+      2. In widget.json Name, Beschreibung und Größe (breite 1–12, hoehe in Zeilen) eintragen
+      3. Hier unten den Inhalt bauen. Daten nur über PV.api(...) holen.
+         Alle Endpunkte mit Beispielen: http://localhost:8000/docs
+      4. Seite neu laden, "Anpassen" öffnen, Widget anhaken.
+  -->
+  <div class="zahl gross" id="wert">–</div>
+  <div class="klein">Autarkie: so viel vom Verbrauch deckt die Anlage gerade selbst</div>
+  <script>
+    PV.alle(10, async () => {
+      const live = await PV.api("/live");
+      document.getElementById("wert").textContent = `${PV.zahl(live.autarkie_prozent, 0)} %`;
+    });
+  </script>
+</body>
+</html>

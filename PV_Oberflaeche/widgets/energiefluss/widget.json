@@ -1,0 +1,10 @@
+{
+  "name": "Energiefluss",
+  "beschreibung": "Wohin der Strom gerade fließt: PV, Haus, Netz und Batterie.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 5,
+  "hoehe": 2,
+  "x": 3,
+  "y": 0
+}

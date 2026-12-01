@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Aktuelle Leistung</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; justify-content:center; gap:4px; }
+    .gross { color:var(--pv); }
+  </style>
+</head>
+<body>
+  <div class="zahl gross" id="wert">–</div>
+  <div class="klein">PV-Erzeugung jetzt</div>
+  <div class="klein" id="spitze">&nbsp;</div>
+  <script>
+    // Live-Leistung alle 10 s, Tagesspitze aus den gespeicherten 5-Minuten-Werten
+    PV.alle(10, async () => {
+      const [live, heute] = await Promise.all([PV.api("/live"), PV.api("/messwerte")]);
+      document.getElementById("wert").textContent = PV.kw(live.pv_w);
+      const spitze = Math.max(0, ...heute.map((m) => m.p_pv_w || 0));
+      document.getElementById("spitze").textContent = `Spitze heute ${PV.kw(spitze)}`;
+    });
+  </script>
+</body>
+</html>

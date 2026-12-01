@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Gespartes Geld</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; justify-content:center; }
+    .gross { color:var(--einspeisung); }
+    dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:16px 0 10px; }
+    dt { color:var(--text2); }
+    dd { margin:0; text-align:right; }
+  </style>
+</head>
+<body>
+  <div class="zahl gross" id="heute">–</div>
+  <div class="klein">heute gespart</div>
+  <dl>
+    <dt>dieser Monat</dt><dd class="zahl" id="monat">–</dd>
+    <dt>dieses Jahr</dt><dd class="zahl" id="jahr">–</dd>
+    <dt>seit Aufzeichnung</dt><dd class="zahl" id="gesamt">–</dd>
+  </dl>
+  <div class="klein" id="preise">&nbsp;</div>
+  <script>
+    // Ersparnis = Eigenverbrauch × Strompreis + Einspeisung × Einspeisetarif (Preise aus dem Startfenster)
+    PV.alle(60, async () => {
+      const e = await PV.api("/ersparnis");
+      for (const id of ["heute", "monat", "jahr", "gesamt"]) document.getElementById(id).textContent = PV.euro(e[id]);
+      document.getElementById("preise").textContent =
+        `bei ${PV.zahl(e.strompreis_eur_kwh, 2)} €/kWh Strompreis, ${PV.zahl(e.einspeisetarif_eur_kwh, 2)} €/kWh Einspeisung`;
+    });
+  </script>
+</body>
+</html>

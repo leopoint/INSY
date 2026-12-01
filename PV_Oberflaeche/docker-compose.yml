@@ -1,0 +1,15 @@
+# Start mit einem Befehl:  docker compose up
+# Danach: http://localhost:8000
+services:
+  pv-oberflaeche:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Adresse des Wechselrichters bzw. PV-Emulators (vom Container aus gesehen)
+      PV_URL: ${PV_URL:-http://host.docker.internal:8080}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./daten:/app/daten          # Datenbank bleibt beim Neustart erhalten
+      - ./widgets:/app/widgets      # eigene Widgets ohne neuen Build

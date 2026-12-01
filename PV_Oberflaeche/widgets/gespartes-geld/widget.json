@@ -1,0 +1,10 @@
+{
+  "name": "Gespartes Geld",
+  "beschreibung": "Wie viel Euro die Anlage heute, im Monat und im Jahr spart.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 4,
+  "hoehe": 3,
+  "x": 8,
+  "y": 2
+}

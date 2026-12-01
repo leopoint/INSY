@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Datenexport</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; justify-content:center; gap:8px; }
+    label { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--text2); }
+    input { padding:3px 8px; }
+    .knoepfe { display:flex; gap:6px; }
+    a.knopf { text-decoration:none; color:var(--text); border:1px solid var(--rand); border-radius:999px; padding:4px 14px; }
+    a.knopf:hover { border-color:var(--text2); }
+    a.doku { color:var(--text2); font-size:11.5px; }
+  </style>
+</head>
+<body>
+  <label>von <input type="date" id="von"></label>
+  <label>bis <input type="date" id="bis"></label>
+  <div class="knoepfe">
+    <a class="knopf" id="csv">CSV</a>
+    <a class="knopf" id="json">JSON</a>
+  </div>
+  <a class="doku" href="/docs" target="_blank" rel="noopener">API-Doku öffnen</a>
+  <script>
+    // Baut die Download-Links für /export aus dem gewählten Zeitraum
+    const von = document.getElementById("von"), bis = document.getElementById("bis");
+    von.value = bis.value = PV.heute();
+    function links() {
+      for (const format of ["csv", "json"]) {
+        document.getElementById(format).href = `/api/v1/export?von=${von.value}&bis=${bis.value}&format=${format}`;
+      }
+    }
+    von.onchange = bis.onchange = links;
+    links();
+  </script>
+</body>
+</html>

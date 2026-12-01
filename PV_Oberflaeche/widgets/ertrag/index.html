@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Ertrag</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <script src="/static/vendor/chart.umd.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; gap:6px; }
+    .leiste { display:flex; gap:4px; align-items:center; }
+    .leiste button.an { border-color:var(--pv); color:var(--pv); }
+    #summe { margin-left:auto; }
+    .flaeche { position:relative; flex:1; min-height:0; }
+  </style>
+</head>
+<body>
+  <div class="leiste">
+    <button data-periode="tag" class="an">Tage</button>
+    <button data-periode="monat">Monate</button>
+    <button data-periode="jahr">Jahre</button>
+    <span class="klein" id="summe"></span>
+  </div>
+  <div class="flaeche"><canvas id="diagramm"></canvas></div>
+  <script>
+    // Erzeugte kWh je Periode; die aktuelle Periode ist kräftig, ältere blasser
+    let periode = "tag";
+    const ANZAHL = { tag: 14, monat: 12, jahr: 10 };
+    const diagramm = new Chart(document.getElementById("diagramm"), {
+      type: "bar",
+      data: { labels: [], datasets: [{ data: [], borderRadius: 4, maxBarThickness: 28 }] },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false },
+          tooltip: { callbacks: { label: (c) => `${PV.zahl(c.parsed.y, 1)} kWh` } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true } },
+                  y: { beginAtZero: true, ticks: { maxTicksLimit: 4, callback: (v) => `${v} kWh` } } },
+      },
+    });
+    let daten = [];
+
+    function zeichnen() {
+      const pv = PV.farbe("pv");
+      diagramm.data.labels = daten.map((d) => periode === "tag" ? `${d.periode.slice(8)}.${d.periode.slice(5, 7)}.`
+                                         : periode === "monat" ? `${d.periode.slice(5)}/${d.periode.slice(2, 4)}` : d.periode);
+      diagramm.data.datasets[0].data = daten.map((d) => d.erzeugt_kwh);
+      diagramm.data.datasets[0].backgroundColor = daten.map((_, i) => i === daten.length - 1 ? pv : pv + "80");
+      for (const achse of Object.values(diagramm.options.scales)) {
+        achse.ticks.color = PV.farbe("text2"); achse.grid.color = PV.farbe("rand"); achse.border = { color: PV.farbe("rand") };
+      }
+      const summe = daten.reduce((s, d) => s + d.erzeugt_kwh, 0);
+      document.getElementById("summe").textContent = `${PV.zahl(summe, 0)} kWh gesamt`;
+      diagramm.update();
+    }
+    PV.beiFarben(zeichnen);
+
+    async function laden() {
+      daten = await PV.api(`/ertrag?periode=${periode}&anzahl=${ANZAHL[periode]}`);
+      zeichnen();
+    }
+    document.querySelectorAll("[data-periode]").forEach((knopf) => knopf.onclick = () => {
+      periode = knopf.dataset.periode;
+      document.querySelectorAll("[data-periode]").forEach((k) => k.classList.toggle("an", k === knopf));
+      laden();
+    });
+    PV.alle(300, laden);
+  </script>
+</body>
+</html>

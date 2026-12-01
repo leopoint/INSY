@@ -1,0 +1,8 @@
+{
+  "name": "Mein Widget",
+  "beschreibung": "Vorlage: Ordner kopieren, umbenennen (ohne _ am Anfang) und loslegen.",
+  "version": "1.0",
+  "mitgeliefert": false,
+  "breite": 3,
+  "hoehe": 2
+}

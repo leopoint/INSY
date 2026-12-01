@@ -1,0 +1,10 @@
+{
+  "name": "Aktuelle Leistung",
+  "beschreibung": "Was die Module gerade liefern, dazu die Spitze des Tages.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 3,
+  "hoehe": 2,
+  "x": 0,
+  "y": 0
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Status",
+  "beschreibung": "Läuft der Wechselrichter? Letzter Kontakt und letzte Ereignisse.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 4,
+  "hoehe": 2,
+  "x": 8,
+  "y": 0
+}

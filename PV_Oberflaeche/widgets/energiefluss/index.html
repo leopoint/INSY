@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Energiefluss</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <style>
+    body { display:flex; align-items:center; justify-content:center; padding:0 8px 8px; }
+    svg { width:100%; height:100%; max-height:100%; }
+    .wert { font-family:"JetBrains Mono", ui-monospace, monospace; font-size:12px; font-weight:600; fill:var(--text); }
+    .name { font-size:10.5px; fill:var(--text2); }
+  </style>
+</head>
+<body>
+  <svg viewBox="0 0 320 140" id="bild" aria-label="Energiefluss"></svg>
+  <script>
+    // Vier Knoten um einen Mittelpunkt. Punkte laufen entlang der Linien:
+    // schneller bei mehr Leistung, Richtung = Richtung des Stroms.
+    const MITTE = { x: 160, y: 70 };
+    const KNOTEN = {
+      pv:   { x: 160, y: 18,  farbe: "pv",        name: "PV" },
+      netz: { x: 72,  y: 70,  farbe: "netzbezug", name: "Netz" },
+      haus: { x: 248, y: 70,  farbe: "haus",      name: "Haus" },
+      akku: { x: 160, y: 122, farbe: "batterie",  name: "Batterie" },
+    };
+    const svg = document.getElementById("bild");
+    const ns = "http://www.w3.org/2000/svg";
+    const el = (tag, attr) => { const e = document.createElementNS(ns, tag); for (const k in attr) e.setAttribute(k, attr[k]); svg.append(e); return e; };
+
+    const linien = {}, punkte = {}, werte = {};
+    for (const [id, k] of Object.entries(KNOTEN)) {
+      linien[id] = el("line", { x1: k.x, y1: k.y, x2: MITTE.x, y2: MITTE.y, "stroke-width": 2, "stroke-linecap": "round" });
+      punkte[id] = [0, 0.33, 0.66].map((t) => ({ t, kreis: el("circle", { r: 2.6 }) }));
+    }
+    el("circle", { cx: MITTE.x, cy: MITTE.y, r: 3.5, fill: "var(--text2)" });
+    for (const [id, k] of Object.entries(KNOTEN)) {
+      k.kreis = el("circle", { cx: k.x, cy: k.y, r: 9 });
+      const rechts = id !== "netz";
+      const tx = id === "netz" ? k.x - 14 : k.x + 16;
+      const anker = rechts ? "start" : "end";
+      el("text", { x: tx, y: k.y - 2, class: "name", "text-anchor": anker }).textContent = k.name;
+      werte[id] = el("text", { x: tx, y: k.y + 11, class: "wert", "text-anchor": anker });
+    }
+
+    // Leistung je Verbindung: positiv = fließt zur Mitte, negativ = von der Mitte weg
+    let fluss = { pv: 0, netz: 0, haus: 0, akku: 0 };
+
+    function farbenSetzen() {
+      for (const [id, k] of Object.entries(KNOTEN)) {
+        const f = id === "netz" && fluss.netz < 0 ? PV.farbe("einspeisung") : PV.farbe(k.farbe);
+        k.kreis.setAttribute("fill", f);
+        linien[id].setAttribute("stroke", f);
+        linien[id].setAttribute("stroke-opacity", Math.abs(fluss[id]) > 20 ? 0.55 : 0.15);
+        punkte[id].forEach((p) => p.kreis.setAttribute("fill", f));
+      }
+    }
+    PV.beiFarben(farbenSetzen);
+
+    PV.alle(10, async () => {
+      const l = await PV.api("/live");
+      fluss = { pv: l.pv_w, netz: l.netz_w, haus: -l.haus_w, akku: l.akku_w };
+      werte.pv.textContent = PV.kw(l.pv_w);
+      werte.haus.textContent = PV.kw(l.haus_w);
+      werte.netz.textContent = (l.netz_w < 0 ? "−" : "+") + PV.kw(l.netz_w);
+      werte.akku.textContent = `${PV.kw(l.akku_w)} · ${PV.zahl(l.soc_prozent, 0)} %`;
+      farbenSetzen();
+    });
+
+    let zuletzt = performance.now();
+    function animieren(jetzt) {
+      const dt = (jetzt - zuletzt) / 1000; zuletzt = jetzt;
+      for (const [id, k] of Object.entries(KNOTEN)) {
+        const p = fluss[id], aktiv = Math.abs(p) > 20;
+        const tempo = 0.25 + Math.min(Math.abs(p), 8000) / 6000;   // Durchläufe pro Sekunde
+        for (const punkt of punkte[id]) {
+          punkt.t = (punkt.t + dt * tempo) % 1;
+          const s = p >= 0 ? punkt.t : 1 - punkt.t;                 // 0 = am Knoten, 1 = Mitte
+          punkt.kreis.setAttribute("cx", k.x + (MITTE.x - k.x) * s);
+          punkt.kreis.setAttribute("cy", k.y + (MITTE.y - k.y) * s);
+          punkt.kreis.setAttribute("opacity", aktiv ? 1 : 0);
+        }
+      }
+      requestAnimationFrame(animieren);
+    }
+    requestAnimationFrame(animieren);
+  </script>
+</body>
+</html>

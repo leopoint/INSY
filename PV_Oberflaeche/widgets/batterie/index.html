@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Batterie</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; justify-content:center; gap:10px; }
+    .oben { display:flex; align-items:center; gap:16px; }
+    .balken { flex:1; height:12px; border-radius:6px; border:1px solid var(--rand); overflow:hidden; }
+    .fuellung { height:100%; width:0; background:var(--batterie); border-radius:6px; transition:width .6s; }
+  </style>
+</head>
+<body>
+  <div class="oben">
+    <div class="zahl gross" id="soc">–</div>
+    <div class="balken"><div class="fuellung" id="fuellung"></div></div>
+  </div>
+  <div class="klein" id="richtung">&nbsp;</div>
+  <script>
+    // Ladestand und Richtung: P_Akku negativ = Laden, positiv = Entladen
+    PV.alle(10, async () => {
+      const l = await PV.api("/live");
+      const soc = l.soc_prozent ?? 0;
+      document.getElementById("soc").textContent = `${PV.zahl(soc, 0)} %`;
+      document.getElementById("fuellung").style.width = `${soc}%`;
+      document.getElementById("richtung").textContent =
+        Math.abs(l.akku_w) < 20 ? "ruht" : l.akku_w < 0 ? `lädt mit ${PV.kw(l.akku_w)}` : `entlädt mit ${PV.kw(l.akku_w)}`;
+    });
+  </script>
+</body>
+</html>
