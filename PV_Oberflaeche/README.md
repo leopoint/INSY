@@ -1,6 +1,6 @@
 # PV-Oberfläche
 
-Ein selbst gehostetes Dashboard für PV-Anlagen aus frei bearbeitbaren Widgets. Es liest den Wechselrichter über die **Fronius Solar API V1** aus, speichert alle Messwerte in einer eigenen Datenbank und gibt sie über eine offene REST-API wieder heraus.
+Ein selbst gehostetes Dashboard für PV-Anlagen aus frei bearbeitbaren Widgets. Es liest den Wechselrichter über die **Fronius Solar API V1** aus, speichert alle Messwerte in einer **PostgreSQL**-Datenbank und gibt sie über eine offene REST-API wieder heraus.
 
 Zielgruppe: junge Entwickler und Technikinteressierte, die ihre PV-Daten verstehen und frei weiterverwenden wollen.
 
@@ -8,23 +8,33 @@ Zielgruppe: junge Entwickler und Technikinteressierte, die ihre PV-Daten versteh
 
 ## Starten
 
-Voraussetzung: Python 3.12 und ein erreichbarer Wechselrichter oder der PV-Emulator (Standard: `http://localhost:8080`).
+Am einfachsten mit Docker, ein Befehl startet Datenbank und App:
 
 ```bash
+docker compose up
+```
+
+Ohne Docker für die App (Datenbank trotzdem als Server): Python 3.12, ein laufender PostgreSQL-Server und ein erreichbarer Wechselrichter oder der PV-Emulator (Standard: `http://localhost:8080`).
+
+```bash
+docker compose up -d db          # nur die Datenbank starten (oder eine eigene PostgreSQL-Installation)
 pip install -r requirements.txt
 python start.py
 ```
 
 Dann im Browser **http://localhost:8000** öffnen. Beim ersten Start erscheint das Startfenster, in dem man Widgets, Farben und Strompreise wählt. Die API-Dokumentation zum Ausprobieren liegt unter **http://localhost:8000/docs**.
 
-Andere Adresse des Wechselrichters: vorher `set PV_URL=http://192.168.1.50` (Windows) bzw. `export PV_URL=…` setzen.
+Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 
-Mit Docker geht es ebenfalls mit einem Befehl: `docker compose up`.
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| `PV_URL` | `http://localhost:8080` | Wechselrichter bzw. PV-Emulator |
+| `PV_DATENBANK` | `postgresql://pv:pv@localhost:5432/pv` | PostgreSQL-Server, kann auch auf einem anderen Rechner laufen |
 
 ## Aufbau
 
 ```
-Wechselrichter / PV-Emulator  ──GET alle 10 s──▶  Sammler (Python)  ──▶  SQLite (daten/pv.db)
+Wechselrichter / PV-Emulator  ──GET alle 10 s──▶  Sammler (Python)  ──▶  PostgreSQL-Server
                                                                               │
 Browser: Dashboard + Widgets (je ein iframe)  ◀──JSON──  API-Server (FastAPI) ◀┘
 Eigene Skripte (Python, Excel, …)             ◀──JSON/CSV──┘
@@ -33,7 +43,7 @@ Eigene Skripte (Python, Excel, …)             ◀──JSON/CSV──┘
 | Ordner / Datei | Inhalt |
 | --- | --- |
 | `backend/sammler.py` | Fragt die Solar API ab, speichert 5-Minuten-Werte, lädt beim Start die letzten 14 Tage aus dem Archiv nach |
-| `backend/db.py` | Legt die 7 Tabellen an (siehe ER-Diagramm) |
+| `backend/db.py` | Verbindung zu PostgreSQL, legt die 7 Tabellen an (siehe ER-Diagramm) |
 | `backend/api.py` | REST-API unter `/api/v1/…`, liefert Oberfläche und Widgets aus |
 | `frontend/` | Dashboard (Raster mit gridstack.js), Startfenster, Farbschemas |
 | `widgets/` | Die 8 mitgelieferten Widgets, `pv-widget.js` als Hilfsbibliothek und `_vorlage/` für eigene Widgets |
@@ -75,4 +85,4 @@ Im Startfenster gibt es drei fertige Farbschemas (Nacht, Tag, Kontrast für Farb
 
 ## Verwendete Bibliotheken
 
-FastAPI, Uvicorn, Requests (Python) sowie [gridstack.js](https://gridstackjs.com/) 10.3.1 und [Chart.js](https://www.chartjs.org/) 4.4.1 (beide MIT-Lizenz, liegen in `frontend/vendor/`, damit alles auch ohne Internet läuft).
+FastAPI, Uvicorn, Requests, psycopg (Python), PostgreSQL 16 sowie [gridstack.js](https://gridstackjs.com/) 10.3.1 und [Chart.js](https://www.chartjs.org/) 4.4.1 (beide MIT-Lizenz, liegen in `frontend/vendor/`, damit alles auch ohne Internet läuft).

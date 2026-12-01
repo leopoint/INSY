@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 import db
@@ -51,7 +52,7 @@ def einstellungen_lesen() -> dict[str, str]:
 
 def letzte_rohantwort(endpunkt: str) -> dict | None:
     zeilen = abfrage(
-        "SELECT zeit, json FROM rohantwort WHERE anlage_id = ? AND endpunkt = ? ORDER BY id DESC LIMIT 1",
+        "SELECT zeit, json FROM rohantwort WHERE anlage_id = %s AND endpunkt = %s ORDER BY id DESC LIMIT 1",
         ANLAGE, endpunkt,
     )
     return zeilen[0] if zeilen else None
@@ -71,7 +72,7 @@ def live():
     roh = letzte_rohantwort("GetPowerFlowRealtimeData.fcgi")
     if not roh:
         raise HTTPException(503, "Noch keine Daten, läuft der Sammler?")
-    daten = json.loads(roh["json"])["Body"]["Data"]
+    daten = roh["json"]["Body"]["Data"]
     site = daten["Site"]
     wr = next(iter(daten["Inverters"].values()), {})
     return {
@@ -91,11 +92,11 @@ def live():
 def status():
     roh = letzte_rohantwort("GetPowerFlowRealtimeData.fcgi")
     ereignisse = abfrage(
-        "SELECT zeit, statuscode, meldung FROM ereignis WHERE anlage_id = ? ORDER BY id DESC LIMIT 10", ANLAGE
+        "SELECT zeit, statuscode, meldung FROM ereignis WHERE anlage_id = %s ORDER BY id DESC LIMIT 10", ANLAGE
     )
     sekunden = None
     if roh:
-        sekunden = int((datetime.now() - datetime.fromisoformat(roh["zeit"])).total_seconds())
+        sekunden = int((datetime.now() - roh["zeit"]).total_seconds())
     aktuell = ereignisse[0] if ereignisse else None
     return {
         "zustand": aktuell["meldung"] if aktuell else "noch keine Daten",
@@ -114,21 +115,21 @@ def messwerte(von: str | None = Query(None, description="YYYY-MM-DD, Standard he
     a, b = zeitraum(von, bis)
     return abfrage(
         "SELECT zeit, p_pv_w, p_last_w, p_netz_w, p_akku_w, soc_prozent, e_pv_wh, e_bezug_wh, e_einspeisung_wh "
-        "FROM messwert WHERE anlage_id = ? AND zeit >= ? AND zeit < ? ORDER BY zeit",
+        "FROM messwert WHERE anlage_id = %s AND zeit >= %s AND zeit < %s ORDER BY zeit",
         ANLAGE, a, b,
     )
 
 
 @app.get("/api/v1/ertrag", tags=["Messdaten"], summary="Ertrag in kWh je Tag, Monat oder Jahr (M4)")
 def ertrag(periode: Literal["tag", "monat", "jahr"] = "tag", anzahl: int = Query(14, ge=1, le=366)):
-    laenge = {"tag": 10, "monat": 7, "jahr": 4}[periode]
+    format_ = {"tag": "YYYY-MM-DD", "monat": "YYYY-MM", "jahr": "YYYY"}[periode]
     zeilen = abfrage(
-        f"SELECT substr(zeit, 1, {laenge}) AS periode, "
-        "ROUND(SUM(e_pv_wh) / 1000, 2) AS erzeugt_kwh, "
-        "ROUND(SUM(e_einspeisung_wh) / 1000, 2) AS eingespeist_kwh, "
-        "ROUND(SUM(e_bezug_wh) / 1000, 2) AS bezogen_kwh "
-        "FROM messwert WHERE anlage_id = ? GROUP BY periode ORDER BY periode DESC LIMIT ?",
-        ANLAGE, anzahl,
+        "SELECT to_char(zeit, %s) AS periode, "
+        "ROUND((SUM(e_pv_wh) / 1000)::numeric, 2)::float AS erzeugt_kwh, "
+        "ROUND((SUM(e_einspeisung_wh) / 1000)::numeric, 2)::float AS eingespeist_kwh, "
+        "ROUND((SUM(e_bezug_wh) / 1000)::numeric, 2)::float AS bezogen_kwh "
+        "FROM messwert WHERE anlage_id = %s GROUP BY periode ORDER BY periode DESC LIMIT %s",
+        format_, ANLAGE, anzahl,
     )
     return list(reversed(zeilen))
 
@@ -142,13 +143,13 @@ def ersparnis():
         "heute": heute.isoformat(),
         "monat": heute.replace(day=1).isoformat(),
         "jahr": heute.replace(month=1, day=1).isoformat(),
-        "gesamt": "0000",
+        "gesamt": "1970-01-01",
     }
     ergebnis = {"strompreis_eur_kwh": preis, "einspeisetarif_eur_kwh": tarif}
     for name, ab in grenzen.items():
         z = abfrage(
-            "SELECT COALESCE(SUM(MAX(COALESCE(e_pv_wh,0) - COALESCE(e_einspeisung_wh,0), 0)), 0) AS eigen, "
-            "COALESCE(SUM(e_einspeisung_wh), 0) AS einsp FROM messwert WHERE anlage_id = ? AND zeit >= ?",
+            "SELECT COALESCE(SUM(GREATEST(COALESCE(e_pv_wh, 0) - COALESCE(e_einspeisung_wh, 0), 0)), 0) AS eigen, "
+            "COALESCE(SUM(e_einspeisung_wh), 0) AS einsp FROM messwert WHERE anlage_id = %s AND zeit >= %s",
             ANLAGE, ab,
         )[0]
         ergebnis[name] = round(z["eigen"] / 1000 * preis + z["einsp"] / 1000 * tarif, 2)
@@ -172,15 +173,14 @@ def export(von: str | None = None, bis: str | None = None, format: Literal["csv"
 
 @app.get("/api/v1/rohdaten", tags=["Messdaten"], summary="Original-Antworten des Wechselrichters (S1)")
 def rohdaten(anzahl: int = Query(1, ge=1, le=50)):
-    zeilen = abfrage(
-        "SELECT zeit, endpunkt, json FROM rohantwort WHERE anlage_id = ? ORDER BY id DESC LIMIT ?", ANLAGE, anzahl
+    return abfrage(
+        "SELECT zeit, endpunkt, json FROM rohantwort WHERE anlage_id = %s ORDER BY id DESC LIMIT %s", ANLAGE, anzahl
     )
-    return [{**z, "json": json.loads(z["json"])} for z in zeilen]
 
 
 @app.get("/api/v1/anlage", tags=["Messdaten"], summary="Name, Modell und Leistung der Anlage")
 def anlage():
-    return abfrage("SELECT * FROM anlage WHERE id = ?", ANLAGE)[0]
+    return abfrage("SELECT * FROM anlage WHERE id = %s", ANLAGE)[0]
 
 
 # ------------------------------------------------------------------ Widgets und Dashboard
@@ -206,11 +206,11 @@ def widgets():
             "y": meta.get("y"),
         })
     with db.verbinden() as con:
-        con.executemany(
-            "INSERT INTO widget (id, name, beschreibung, version, mitgeliefert) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, beschreibung = excluded.beschreibung, "
+        con.cursor().executemany(
+            "INSERT INTO widget (id, name, beschreibung, version, mitgeliefert) VALUES (%s, %s, %s, %s, %s) "
+            "ON CONFLICT (id) DO UPDATE SET name = excluded.name, beschreibung = excluded.beschreibung, "
             "version = excluded.version, mitgeliefert = excluded.mitgeliefert",
-            [(w["id"], w["name"], w["beschreibung"], w["version"], int(w["mitgeliefert"])) for w in gefunden],
+            [(w["id"], w["name"], w["beschreibung"], w["version"], w["mitgeliefert"]) for w in gefunden],
         )
     return gefunden
 
@@ -227,11 +227,7 @@ class Platz(BaseModel):
 
 @app.get("/api/v1/dashboard", tags=["Oberfläche"], summary="Welche Widgets wo sitzen (W1)")
 def dashboard_lesen():
-    zeilen = abfrage("SELECT * FROM dashboard_platz ORDER BY y, x")
-    for z in zeilen:
-        z["sichtbar"] = bool(z["sichtbar"])
-        z["optionen"] = json.loads(z["optionen"]) if z["optionen"] else None
-    return zeilen
+    return abfrage("SELECT * FROM dashboard_platz ORDER BY y, x, id")
 
 
 @app.put("/api/v1/dashboard", tags=["Oberfläche"], summary="Anordnung speichern (W0, W1)")
@@ -242,10 +238,11 @@ def dashboard_speichern(plaetze: list[Platz]):
             raise HTTPException(400, f"Unbekanntes Widget: {p.widget_id}")
     with db.verbinden() as con:
         con.execute("DELETE FROM dashboard_platz")
-        con.executemany(
-            "INSERT INTO dashboard_platz (widget_id, x, y, breite, hoehe, sichtbar, optionen) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [(p.widget_id, p.x, p.y, p.breite, p.hoehe, int(p.sichtbar),
-              json.dumps(p.optionen) if p.optionen else None) for p in plaetze],
+        con.cursor().executemany(
+            "INSERT INTO dashboard_platz (widget_id, x, y, breite, hoehe, sichtbar, optionen) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            [(p.widget_id, p.x, p.y, p.breite, p.hoehe, p.sichtbar,
+              Jsonb(p.optionen) if p.optionen else None) for p in plaetze],
         )
     return dashboard_lesen()
 
@@ -264,9 +261,9 @@ def einstellungen_speichern(werte: dict[str, str]):
     if unbekannt:
         raise HTTPException(400, f"Unbekannte Einstellung: {', '.join(sorted(unbekannt))}")
     with db.verbinden() as con:
-        con.executemany(
-            "INSERT INTO einstellung (schluessel, wert) VALUES (?, ?) "
-            "ON CONFLICT(schluessel) DO UPDATE SET wert = excluded.wert",
+        con.cursor().executemany(
+            "INSERT INTO einstellung (schluessel, wert) VALUES (%s, %s) "
+            "ON CONFLICT (schluessel) DO UPDATE SET wert = excluded.wert",
             list(werte.items()),
         )
     return einstellungen()

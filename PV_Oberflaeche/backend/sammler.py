@@ -12,12 +12,12 @@ Ablauf:
 Start:  python backend/sammler.py          (Adresse über PV_URL, Standard http://localhost:8080)
 """
 
-import json
 import os
 import time
 from datetime import date, datetime, timedelta
 
 import requests
+from psycopg.types.json import Jsonb
 
 import db
 
@@ -55,15 +55,15 @@ def solar_api(pfad: str, **params) -> dict:
 
 def ereignis_eintragen(con, code: int, meldung: str) -> None:
     con.execute(
-        "INSERT INTO ereignis (anlage_id, zeit, statuscode, meldung) VALUES (?, ?, ?, ?)",
-        (ANLAGE, jetzt().isoformat(sep=" "), code, meldung),
+        "INSERT INTO ereignis (anlage_id, zeit, statuscode, meldung) VALUES (%s, %s, %s, %s)",
+        (ANLAGE, jetzt(), code, meldung),
     )
     print(f"[{jetzt():%H:%M:%S}] Ereignis: {meldung}")
 
 
 def letzter_zustand(con) -> str | None:
     zeile = con.execute(
-        "SELECT meldung FROM ereignis WHERE anlage_id = ? ORDER BY id DESC LIMIT 1", (ANLAGE,)
+        "SELECT meldung FROM ereignis WHERE anlage_id = %s ORDER BY id DESC LIMIT 1", (ANLAGE,)
     ).fetchone()
     return zeile["meldung"] if zeile else None
 
@@ -77,7 +77,7 @@ def anlage_beschreiben() -> None:
         return
     with db.verbinden() as con:
         con.execute(
-            "UPDATE anlage SET modell = ?, leistung_kwp = ? WHERE id = ?",
+            "UPDATE anlage SET modell = %s, leistung_kwp = %s WHERE id = %s",
             (info.get("CustomName"), (info.get("PVPower") or 0) / 1000, ANLAGE),
         )
 
@@ -118,9 +118,10 @@ def nachladen(tage: int = NACHLADEN_TAGE) -> None:
         pv, bezug, einsp = (w.get(k, 0.0) for k in kanaele)
         zeilen.append((ANLAGE, zeit, pv * 12, (pv - einsp + bezug) * 12, (bezug - einsp) * 12, pv, bezug, einsp))
     with db.verbinden() as con:
-        con.executemany(
-            "INSERT OR IGNORE INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, "
-            "e_pv_wh, e_bezug_wh, e_einspeisung_wh) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        con.cursor().executemany(
+            "INSERT INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, "
+            "e_pv_wh, e_bezug_wh, e_einspeisung_wh) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
             zeilen,
         )
     print(f"Nachgeladen: {len(zeilen)} Intervalle ({von} bis {bis})")
@@ -157,8 +158,8 @@ class Sammler:
         with db.verbinden() as con:
             for endpunkt, inhalt in (("GetPowerFlowRealtimeData.fcgi", fluss), ("GetInverterInfo.cgi", info)):
                 con.execute(
-                    "INSERT INTO rohantwort (anlage_id, zeit, endpunkt, json) VALUES (?, ?, ?, ?)",
-                    (ANLAGE, t.isoformat(sep=" "), endpunkt, json.dumps(inhalt)),
+                    "INSERT INTO rohantwort (anlage_id, zeit, endpunkt, json) VALUES (%s, %s, %s, %s)",
+                    (ANLAGE, t, endpunkt, Jsonb(inhalt)),
                 )
 
             # Status: nur Änderungen werden als Ereignis gespeichert
@@ -175,7 +176,7 @@ class Sammler:
             jetzt_intervall = intervall(t)
             con.execute(
                 "INSERT INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, p_akku_w, soc_prozent) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(anlage_id, zeit) DO UPDATE SET "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (anlage_id, zeit) DO UPDATE SET "
                 "p_pv_w = excluded.p_pv_w, p_last_w = excluded.p_last_w, p_netz_w = excluded.p_netz_w, "
                 "p_akku_w = excluded.p_akku_w, soc_prozent = excluded.soc_prozent",
                 (ANLAGE, jetzt_intervall, site.get("P_PV") or 0, -(site.get("P_Load") or 0),
@@ -189,16 +190,16 @@ class Sammler:
                 if self.intervall_start and self.zaehler_start:
                     diff = [max(0.0, a - b) for a, b in zip(stand, self.zaehler_start)]
                     con.execute(
-                        "UPDATE messwert SET e_pv_wh = ?, e_bezug_wh = ?, e_einspeisung_wh = ? "
-                        "WHERE anlage_id = ? AND zeit = ?",
+                        "UPDATE messwert SET e_pv_wh = %s, e_bezug_wh = %s, e_einspeisung_wh = %s "
+                        "WHERE anlage_id = %s AND zeit = %s",
                         (*diff, ANLAGE, self.intervall_start),
                     )
                 self.intervall_start, self.zaehler_start = jetzt_intervall, stand
 
             # Alte Rohdaten aufräumen
             con.execute(
-                "DELETE FROM rohantwort WHERE zeit < ?",
-                ((t - timedelta(days=ROH_AUFHEBEN_TAGE)).isoformat(sep=" "),),
+                "DELETE FROM rohantwort WHERE zeit < %s",
+                (t - timedelta(days=ROH_AUFHEBEN_TAGE),),
             )
 
 

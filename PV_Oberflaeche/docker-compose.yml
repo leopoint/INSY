@@ -1,15 +1,36 @@
 # Start mit einem Befehl:  docker compose up
 # Danach: http://localhost:8000
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pv
+      POSTGRES_PASSWORD: pv
+      POSTGRES_DB: pv
+    ports:
+      - "5432:5432"                 # auch für eigene Programme (z. B. pgAdmin) erreichbar
+    volumes:
+      - pgdaten:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pv"]
+      interval: 3s
+      retries: 20
+
   pv-oberflaeche:
     build: .
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8000:8000"
     environment:
+      PV_DATENBANK: postgresql://pv:pv@db:5432/pv
       # Adresse des Wechselrichters bzw. PV-Emulators (vom Container aus gesehen)
       PV_URL: ${PV_URL:-http://host.docker.internal:8080}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./daten:/app/daten          # Datenbank bleibt beim Neustart erhalten
       - ./widgets:/app/widgets      # eigene Widgets ohne neuen Build
+
+volumes:
+  pgdaten:
