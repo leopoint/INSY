@@ -2,3 +2,4 @@ daten/
 __pycache__/
 *.pyc
 .venv/
+oberflaeche/node_modules/

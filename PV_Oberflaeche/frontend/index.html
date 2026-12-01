@@ -6,65 +6,10 @@
   <title>PV-Oberfläche</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap">
-  <link rel="stylesheet" href="/static/vendor/gridstack.min.css">
-  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" crossorigin src="/static/assets/index-CsVat76q.js"></script>
+  <link rel="stylesheet" crossorigin href="/static/assets/index-BBnOV7Wn.css">
 </head>
 <body>
-  <header class="kopfzeile">
-    <div class="marke">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="var(--pv)"/><g stroke="var(--pv)" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g></svg>
-      <div>
-        <div class="titel" id="anlage-name">PV-Oberfläche</div>
-        <div class="unter" id="anlage-info">&nbsp;</div>
-      </div>
-    </div>
-    <div class="live" id="live"><span class="punkt"></span><span id="live-text">verbinde …</span></div>
-    <nav>
-      <button id="anpassen">Anpassen</button>
-      <a class="knopf" href="/docs" target="_blank" rel="noopener">API</a>
-    </nav>
-  </header>
-
-  <main>
-    <div class="grid-stack" id="raster"></div>
-    <p class="leer" id="leer" hidden>Noch keine Widgets. Über <b>Anpassen</b> welche auswählen.</p>
-  </main>
-
-  <!-- Startfenster (W0, W8): Widgets, Farben und Preise wählen -->
-  <dialog id="startfenster">
-    <form method="dialog" id="start-form">
-      <header>
-        <h1 id="start-titel">Willkommen</h1>
-        <p class="unter">Such dir aus, womit dein Dashboard startet. Alles lässt sich später über „Anpassen“ ändern.</p>
-      </header>
-
-      <section>
-        <h2><span>1</span> Widgets</h2>
-        <div class="karten" id="widget-karten"></div>
-      </section>
-
-      <section>
-        <h2><span>2</span> Farben</h2>
-        <div class="schemas" id="schemas"></div>
-        <div class="farbwahl" id="farbwahl"></div>
-      </section>
-
-      <section>
-        <h2><span>3</span> Strompreise <small>für „Gespartes Geld“</small></h2>
-        <div class="preise">
-          <label>Strompreis <span><input type="number" step="0.01" min="0" id="strompreis"> €/kWh</span></label>
-          <label>Einspeisetarif <span><input type="number" step="0.01" min="0" id="tarif"> €/kWh</span></label>
-        </div>
-      </section>
-
-      <footer>
-        <button type="button" id="start-abbrechen" class="leise">Abbrechen</button>
-        <button type="submit" id="start-ok" class="haupt">Dashboard starten</button>
-      </footer>
-    </form>
-  </dialog>
-
-  <script src="/static/vendor/gridstack-all.js"></script>
-  <script src="/static/app.js"></script>
+  <div id="app"></div>
 </body>
 </html>

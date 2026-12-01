@@ -8,6 +8,7 @@
  * Die Farben stehen als CSS-Variablen bereit: var(--pv), var(--einspeisung), var(--netzbezug),
  * var(--batterie), var(--haus), var(--text), var(--text2), var(--kachel), var(--rand).
  * Fehler im Widget werden im Widget angezeigt und stören das restliche Dashboard nicht (W6).
+ * Widgets scrollen nie: Ist der Inhalt größer als die Kachel, wird er automatisch verkleinert.
  */
 (function () {
   const PV = (window.PV = { farben: {} });
@@ -88,6 +89,30 @@
   };
   window.addEventListener("error", (e) => PV.fehler(e.error || e.message));
   window.addEventListener("unhandledrejection", (e) => PV.fehler(e.reason));
+
+  // Inhalt an die Kachel anpassen statt zu scrollen: messen, und wenn er übersteht, verkleinern
+  let einpassenGeplant = false;
+  const einpassen = () => {
+    einpassenGeplant = false;
+    const b = document.body;
+    if (!b) return;
+    b.style.zoom = "";
+    const hoehe = document.documentElement.clientHeight, breite = document.documentElement.clientWidth;
+    const faktor = Math.min(1, hoehe / b.scrollHeight, breite / b.scrollWidth);
+    if (faktor < 0.99) b.style.zoom = Math.max(0.45, faktor - 0.01).toFixed(3);
+  };
+  PV.einpassen = () => {
+    if (einpassenGeplant) return;
+    einpassenGeplant = true;
+    requestAnimationFrame(einpassen);
+  };
+  window.addEventListener("resize", PV.einpassen);
+  window.addEventListener("load", PV.einpassen);
+  document.addEventListener("DOMContentLoaded", () => {
+    new MutationObserver(PV.einpassen).observe(document.body, { childList: true, subtree: true, characterData: true });
+    PV.einpassen();
+  });
+  if (document.fonts) document.fonts.ready.then(PV.einpassen);
 
   // Zahlen im österreichischen Format
   PV.zahl = (wert, stellen = 1) =>

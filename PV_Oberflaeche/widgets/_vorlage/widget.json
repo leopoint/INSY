@@ -4,5 +4,7 @@
   "version": "1.0",
   "mitgeliefert": false,
   "breite": 3,
-  "hoehe": 2
+  "hoehe": 2,
+  "min_breite": 2,
+  "min_hoehe": 2
 }

@@ -22,7 +22,7 @@ pip install -r requirements.txt
 python start.py
 ```
 
-Dann im Browser **http://localhost:8000** öffnen. Beim ersten Start erscheint das Startfenster, in dem man Widgets, Farben und Strompreise wählt. Die API-Dokumentation zum Ausprobieren liegt unter **http://localhost:8000/docs**.
+Dann im Browser **http://localhost:8000** öffnen. Beim ersten Start erscheint das Startfenster, in dem man Widgets, Farben und Strompreise wählt (später über **Farben** wieder erreichbar). Die API-Dokumentation zum Ausprobieren liegt unter **http://localhost:8000/docs**.
 
 Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 
@@ -30,6 +30,7 @@ Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 | --- | --- | --- |
 | `PV_URL` | `http://localhost:8080` | Wechselrichter bzw. PV-Emulator |
 | `PV_DATENBANK` | `postgresql://pv:pv@localhost:5432/pv` | PostgreSQL-Server, kann auch auf einem anderen Rechner laufen |
+| `PV_ENTWICKLER` | `1` | `0` schaltet das Speichern im Entwicklermodus ab (wenn das Dashboard aus dem Internet erreichbar ist) |
 
 ## Aufbau
 
@@ -45,7 +46,8 @@ Eigene Skripte (Python, Excel, …)             ◀──JSON/CSV──┘
 | `backend/sammler.py` | Fragt die Solar API ab, speichert 5-Minuten-Werte, lädt beim Start die letzten 14 Tage aus dem Archiv nach |
 | `backend/db.py` | Verbindung zu PostgreSQL, legt die 7 Tabellen an (siehe ER-Diagramm) |
 | `backend/api.py` | REST-API unter `/api/v1/…`, liefert Oberfläche und Widgets aus |
-| `frontend/` | Dashboard (Raster mit gridstack.js), Startfenster, Farbschemas |
+| `oberflaeche/` | Quellcode der Oberfläche in Svelte: Kopfzeile, Raster, Startfenster, Bearbeitungs- und Entwicklermodus |
+| `frontend/` | Fertig gebaute Oberfläche (aus `oberflaeche/`), die FastAPI ausliefert. Zum Starten braucht man kein Node.js |
 | `widgets/` | Die 8 mitgelieferten Widgets, `pv-widget.js` als Hilfsbibliothek und `_vorlage/` für eigene Widgets |
 | `start.py` | Startet Sammler und API-Server zusammen |
 
@@ -67,14 +69,38 @@ import requests
 print(requests.get("http://localhost:8000/api/v1/live").json()["pv_w"])
 ```
 
-## Eigenes Widget bauen
+## Bearbeiten
 
-1. Ordner `widgets/_vorlage` kopieren und umbenennen, z. B. `widgets/autarkie` (ohne `_` am Anfang).
-2. In `widget.json` Name, Beschreibung und Größe eintragen.
-3. In `index.html` den Inhalt bauen. Daten kommen über `PV.api("/live")`, Farben über `var(--pv)`, `var(--einspeisung)` usw.
-4. Seite neu laden, auf **Anpassen** klicken und das Widget anhaken.
+Normal ist das Dashboard gesperrt, damit nichts aus Versehen verrutscht. **Bearbeiten** schaltet um:
+
+- Kachel überall anfassen und ziehen: in eine Reihe hinein (die Reihe teilt sich die Breite) oder an den oberen/unteren Rand einer Reihe (eigene neue Reihe).
+- Griff rechts verschiebt die Grenze zur Nachbarkachel, Griff unten ändert die Höhe der ganzen Reihe.
+- `×` entfernt eine Kachel, **+ Widget** fügt eine hinzu, **Standard-Anordnung** stellt den Ausgangszustand her.
+- **Fertig** speichert, **Abbrechen** (oder Esc) verwirft alles seit dem Klick auf Bearbeiten.
+
+Jede Reihe ist immer genau 12 Spalten breit, es entstehen also keine Lücken. Die Zeilenhöhe passt sich dem Fenster an, sodass alles auf einen Bildschirm passt. Widgets scrollen nie: Ist der Inhalt zu groß, verkleinert er sich selbst.
+
+## Eigenes Widget bauen (Entwicklermodus)
+
+1. Oben auf **Entwickler** klicken, einen Namen eingeben (z. B. `autarkie`) und **+ Neu**.
+2. Links im Editor `index.html` bauen, rechts erscheint sofort die Vorschau. Ein Klick auf ein Datenfeld (z. B. `pv_w`) oder eine Farbe (`--pv`) fügt es in den Code ein.
+3. In `widget.json` Name, Größe (`breite` 1–12, `hoehe` in Zeilen) und Mindestgröße (`min_breite`, `min_hoehe`) eintragen.
+4. **Speichern** (Strg+S) und **Ins Dashboard**.
+
+Mitgelieferte Widgets bleiben unverändert, lassen sich aber mit **Als Kopie bearbeiten** weiterbauen. Ohne Browser geht es auch: `widgets/_vorlage` kopieren, umbenennen (ohne `_` am Anfang) und die Dateien bearbeiten.
 
 Jedes Widget läuft abgeschottet in einem eigenen iframe: Ein Fehler darin zeigt eine Meldung im Widget, das restliche Dashboard läuft weiter.
+
+## Oberfläche weiterentwickeln
+
+Die Oberfläche ist in [Svelte](https://svelte.dev/) geschrieben. Nur wer sie ändern will, braucht Node.js:
+
+```bash
+cd oberflaeche
+npm install
+npm run dev      # http://localhost:5173 mit Sofort-Neuladen, Daten vom laufenden python start.py
+npm run build    # baut nach ../frontend, das danach committet wird
+```
 
 ## Farben
 
@@ -85,4 +111,4 @@ Im Startfenster gibt es drei fertige Farbschemas (Nacht, Tag, Kontrast für Farb
 
 ## Verwendete Bibliotheken
 
-FastAPI, Uvicorn, Requests, psycopg (Python), PostgreSQL 16 sowie [gridstack.js](https://gridstackjs.com/) 10.3.1 und [Chart.js](https://www.chartjs.org/) 4.4.1 (beide MIT-Lizenz, liegen in `frontend/vendor/`, damit alles auch ohne Internet läuft).
+FastAPI, Uvicorn, Requests, psycopg (Python), PostgreSQL 16. Oberfläche: Svelte 5 mit Vite 6, Code-Editor [CodeMirror 6](https://codemirror.net/). In Widgets: [Chart.js](https://www.chartjs.org/) 4.4.1 (liegt in `frontend/vendor/`, damit alles auch ohne Internet läuft). Alle MIT-Lizenz.

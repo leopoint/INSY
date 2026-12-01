@@ -11,7 +11,7 @@ Diese Datei wird laufend aktualisiert und zeigt den Stand des Projekts.
 | 0 | Zielgruppe: junge Entwickler und Technikinteressierte | ✅ fertig |
 | 1 | Anforderungen (Muss/Soll/Kann mit Prüfkriterien), Marktvergleich, User Stories | ✅ fertig |
 | 2 | Architektur, Technologien, Datenbanklayout, ER-Diagramm, Gestaltung | ✅ fertig |
-| 3 | Implementierung: Sammler, API, PostgreSQL, Dashboard mit Startfenster, 8 Widgets, Farbschemas | ✅ erste Version |
+| 3 | Implementierung: Sammler, API, PostgreSQL, Oberfläche in Svelte mit Startfenster, Bearbeitungs- und Entwicklermodus, 8 Widgets, Farbschemas | 🔄 Design wird gewählt |
 | 4 | Testen | offen |
 | 5 | Marketing | offen |
 
@@ -23,3 +23,4 @@ Diese Datei wird laufend aktualisiert und zeigt den Stand des Projekts.
 - **01.12.2026** – Architektur festgelegt: Python mit FastAPI, eine Datenbank mit 7 Tabellen, Oberfläche in HTML/JavaScript, jedes Widget in einem eigenen iframe.
 - **01.12.2026** – Erste Version implementiert und gegen den Emulator geprüft. Der Sammler speichert 5-Minuten-Werte und lädt beim Start die letzten 14 Tage nach. Die API bietet Live-Werte, Status, Messwerte, Ertrag, Ersparnis und Export. Das Dashboard hat ein Startfenster, 8 Widgets, drei Farbschemas mit frei wählbaren Farben und eine Handy-Ansicht. Geprüft: Der Tagesertrag stimmt mit dem Zähler des Wechselrichters überein (3,19 kWh), ein fehlerhaftes Widget zeigt seine Fehlermeldung, ohne die anderen zu stören.
 - **01.12.2026** – Datenbank von SQLite (eine Datei) auf PostgreSQL umgestellt. PostgreSQL läuft als eigener Server, Sammler und API greifen gleichzeitig darauf zu, und die Datenbank kann auf einem anderen Rechner liegen. Mit `docker compose up` starten Datenbank und App zusammen. Die 7 Tabellen sind gleich geblieben, Zeitpunkte sind jetzt echte Zeitstempel und die Rohdaten werden als JSON gespeichert.
+- **01.12.2026** – Oberfläche mit Svelte neu gebaut. Das Dashboard ist jetzt normal gesperrt und hat einen Bearbeitungsmodus. Die Kacheln liegen in Reihen, die immer die ganze Breite füllen, deshalb entstehen beim Verschieben keine Lücken mehr. Das Ziehen hakt nicht mehr, weil im Bearbeitungsmodus eine Fläche über jedem Widget liegt. Alles passt ohne Scrollen auf einen Bildschirm, und Widgets verkleinern ihren Inhalt selbst, statt Scrollbalken zu zeigen. Neu ist der Entwicklermodus: Man schreibt eigene Widgets direkt im Browser, sieht sofort eine Vorschau und speichert sie über die API. Mitgelieferte Widgets bleiben geschützt und können nur als Kopie geändert werden. Dazu gibt es vier Design-Entwürfe (Leitstand, Himmel, Zeitung, Terminal), aus denen das endgültige Aussehen gewählt wird.

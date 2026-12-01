@@ -13,11 +13,12 @@
 <body>
   <!--
     So entsteht ein eigenes Widget (W3):
-      1. Diesen Ordner kopieren und umbenennen, z. B. widgets/autarkie/  (ohne "_" am Anfang)
-      2. In widget.json Name, Beschreibung und Größe (breite 1–12, hoehe in Zeilen) eintragen
-      3. Hier unten den Inhalt bauen. Daten nur über PV.api(...) holen.
-         Alle Endpunkte mit Beispielen: http://localhost:8000/docs
-      4. Seite neu laden, "Anpassen" öffnen, Widget anhaken.
+      Am einfachsten im Dashboard oben auf "Entwickler" klicken, Namen eingeben, "+ Neu".
+      Dann hier den Inhalt bauen: Daten nur über PV.api(...) holen (rechts auf ein Feld klicken
+      fügt es ein), Farben über var(--pv), var(--einspeisung) usw. Strg+S speichert.
+      Größe und Name stehen in widget.json (breite 1–12 Spalten, hoehe in Zeilen).
+    Ohne Browser geht es auch: diesen Ordner kopieren und umbenennen (ohne "_" am Anfang).
+    Alle Endpunkte mit Beispielen: http://localhost:8000/docs
   -->
   <div class="zahl gross" id="wert">–</div>
   <div class="klein">Autarkie: so viel vom Verbrauch deckt die Anlage gerade selbst</div>

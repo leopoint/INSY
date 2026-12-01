@@ -6,5 +6,7 @@
   "breite": 4,
   "hoehe": 2,
   "x": 5,
-  "y": 5
+  "y": 5,
+  "min_breite": 3,
+  "min_hoehe": 2
 }
