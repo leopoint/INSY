@@ -1,6 +1,6 @@
 # sonnenstand – PV-Oberfläche
 
-Ein selbst gehostetes Dashboard für PV-Anlagen aus frei bearbeitbaren Widgets. Es liest den Wechselrichter über die **Fronius Solar API V1** aus, speichert alle Messwerte in einer **PostgreSQL**-Datenbank und gibt sie über eine offene REST-API wieder heraus.
+Ein selbst gehostetes Dashboard für PV-Anlagen aus frei bearbeitbaren Widgets. Es liest den Wechselrichter über die **Fronius Solar API V1** aus, speichert alle Messwerte in einer **MariaDB**-Datenbank und gibt sie über eine offene REST-API wieder heraus.
 
 Zielgruppe: junge Entwickler und Technikinteressierte, die ihre PV-Daten verstehen und frei weiterverwenden wollen.
 
@@ -14,10 +14,10 @@ Am einfachsten mit Docker. Ein Befehl startet alle vier Teile (Datenbank, Sammle
 docker compose up -d
 ```
 
-Ohne Docker für die App (Datenbank trotzdem als Server): Python 3.12, ein laufender PostgreSQL-Server und ein erreichbarer Wechselrichter oder der PV-Emulator (Standard: `http://localhost:8080`). `start.py` startet Sammler, API und Oberfläche zusammen in einem Prozess, praktisch zum Entwickeln:
+Ohne Docker für die App (Datenbank trotzdem als Server): Python 3.12, ein laufender MariaDB-Server und ein erreichbarer Wechselrichter oder der PV-Emulator (Standard: `http://localhost:8080`). `start.py` startet Sammler, API und Oberfläche zusammen in einem Prozess, praktisch zum Entwickeln:
 
 ```bash
-docker compose up -d db          # nur die Datenbank starten (oder eine eigene PostgreSQL-Installation)
+docker compose up -d db          # nur die Datenbank starten (oder eine eigene MariaDB, z. B. aus XAMPP)
 pip install -r requirements.txt
 python start.py
 ```
@@ -29,7 +29,7 @@ Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
 | `PV_URL` | `http://localhost:8080` | Wechselrichter bzw. PV-Emulator |
-| `PV_DATENBANK` | `postgresql://pv:pv@localhost:5432/pv` | PostgreSQL-Server, kann auch auf einem anderen Rechner laufen |
+| `PV_DATENBANK` | `mysql://pv:pv@localhost:3306/pv` | MariaDB-Server (MySQL geht auch), kann auf einem anderen Rechner laufen |
 | `PV_OBERFLAECHE` | `frontend/` | `0` heißt: die API liefert keine Oberfläche aus (die kommt dann von einem eigenen Webserver) |
 | `PV_ENTWICKLER` | `1` | `0` schaltet das Speichern im Entwicklermodus ab (wenn das Dashboard aus dem Internet erreichbar ist) |
 
@@ -41,7 +41,7 @@ Das Projekt besteht aus vier Teilen, die nur über feste Schnittstellen miteinan
 Wechselrichter / PV-Emulator
         │  Solar API V1, alle 10 s
         ▼
-   ① Sammler ──── db.py ────▶ ② Datenbank (PostgreSQL) ◀──── db.py ──── ③ API (FastAPI)
+   ① Sammler ──── db.py ────▶ ② Datenbank (MariaDB)    ◀──── db.py ──── ③ API (FastAPI)
                                Tabellen: datenbank/schema.sql              │  HTTP /api/v1 (JSON, CSV)
                                                                            ▼
                                     ④ Oberfläche (Svelte, Widgets)   Eigene Skripte, Excel, …
@@ -67,6 +67,28 @@ Was das in der Praxis heißt:
 | `widgets/` | Die mitgelieferten Widgets, `pv-widget.js` als Hilfsbibliothek, `_vorlage/` für eigene Widgets, `_bibliothek/` für Chart.js |
 | `start.py` | Startet Sammler, API und Oberfläche in einem Prozess (ohne Docker, zum Entwickeln) |
 
+## Auf einem Server betreiben
+
+Damit das Dashboard nicht auf dem eigenen PC laufen muss, kommt alles auf einen Linux-Server mit Docker (Schulserver, gemieteter Server oder Raspberry Pi). Die Datei `server/docker-compose.server.yml` ergänzt dafür:
+
+- **Caddy** als einziger Zugang von außen, mit HTTPS-Zertifikat von Let's Encrypt (automatisch).
+- **Ansehen darf jeder, Ändern nur mit Passwort:** Bearbeiten, Farben und Entwicklermodus fragen nach Benutzer und Passwort.
+- Datenbank, API und Oberfläche sind von außen nicht erreichbar, die Datenbank bekommt ein eigenes Passwort.
+- Der **PV-Emulator** läuft als eigener Container mit (für Schule und Vorführung).
+
+Einrichten auf dem Server:
+
+```bash
+git clone https://github.com/leopoint/INSY.git && cd INSY/PV_Oberflaeche
+# PV-Emulator-Ordner nach PV_Oberflaeche/pv-emulator kopieren (wird nicht ins Git hochgeladen)
+cp .env.beispiel .env          # Adresse, Datenbank-Passwort und Bearbeiten-Passwort eintragen
+docker compose up -d
+```
+
+Die Datei `.env` erklärt jeden Eintrag. Wichtig: Das Datenbank-Passwort gilt ab dem ersten Start. Wer es später ändert, muss die Datenbank neu anlegen (`docker compose down -v`, löscht alle Daten).
+
+Mit einem echten Wechselrichter: Der ist meist nur im Heimnetz erreichbar. Dann läuft nur der Sammler zu Hause (z. B. auf einem Raspberry Pi mit `python backend/sammler.py` und `PV_DATENBANK` auf den Server), alles andere bleibt auf dem Server. Dafür muss in `server/docker-compose.server.yml` der Datenbank-Port 3306 wieder freigegeben werden, am besten nur für die eigene IP-Adresse.
+
 ## API (Auszug)
 
 | Endpunkt | Liefert |
@@ -84,6 +106,12 @@ Beispiel in Python:
 import requests
 print(requests.get("http://localhost:8000/api/v1/live").json()["pv_w"])
 ```
+
+## Widget vergrößern
+
+Ein Tipp auf eine freie Stelle in einem Widget (oder auf seinen Namen) lässt die Kachel weich auf fast Fenstergröße wachsen. Der Inhalt wird mitskaliert und bleibt scharf, Diagramme werden neu gezeichnet. Knöpfe und Eingabefelder im Widget funktionieren weiter normal und vergrößern nichts. Zurück geht es mit **Esc**, mit **×** oder mit einem Klick daneben. Eigene Widgets können das automatisch, sobald sie `pv-widget.js` einbinden.
+
+Ist das Fenster zu klein für alle Kacheln, lässt sich das Dashboard scrollen, statt etwas abzuschneiden.
 
 ## Bearbeiten
 
@@ -131,4 +159,4 @@ Im Startfenster (später über **Farben**) gibt es drei fertige Farbschemas: Him
 
 ## Verwendete Bibliotheken
 
-FastAPI, Uvicorn, Requests, psycopg (Python), PostgreSQL 16. Oberfläche: Svelte 5 mit Vite 6, Code-Editor [CodeMirror 6](https://codemirror.net/). In Widgets: [Chart.js](https://www.chartjs.org/) 4.4.1 (liegt in `widgets/_bibliothek/`, damit alles auch ohne Internet läuft). Alle MIT-Lizenz.
+FastAPI, Uvicorn, Requests, PyMySQL (Python), MariaDB 11. Auf dem Server: nginx und Caddy (HTTPS). Oberfläche: Svelte 5 mit Vite 6, Code-Editor [CodeMirror 6](https://codemirror.net/). In Widgets: [Chart.js](https://www.chartjs.org/) 4.4.1 (liegt in `widgets/_bibliothek/`, damit alles auch ohne Internet läuft). Alle MIT-Lizenz.

@@ -1,0 +1,67 @@
+# Ergänzung für den Betrieb auf einem Server im Internet.
+# Wird über COMPOSE_FILE in der Datei .env automatisch mitgeladen (siehe .env.beispiel),
+# danach reicht auf dem Server:  docker compose up -d
+#
+# Unterschiede zum Start auf dem eigenen PC:
+#   - Nur Caddy ist von außen erreichbar (Port 80/443, HTTPS-Zertifikat kommt automatisch).
+#     Datenbank, API und Oberfläche sind nur noch intern im Docker-Netz erreichbar.
+#   - Datenbank-Passwort kommt aus .env statt "pv".
+#   - Ansehen darf jeder, Ändern (Bearbeiten, Farben, Entwicklermodus) nur mit Passwort.
+#   - Der PV-Emulator kann als eigener Container mitlaufen (COMPOSE_PROFILES=emulator).
+services:
+  db:
+    ports: !reset []
+    environment:
+      MARIADB_PASSWORD: ${PV_DB_PASSWORT:?PV_DB_PASSWORT in .env setzen}
+
+  sammler:
+    environment:
+      PV_DATENBANK: mysql://pv:${PV_DB_PASSWORT}@db:3306/pv
+      PV_URL: ${PV_URL:-http://emulator:8080}
+
+  api:
+    ports: !reset []
+    environment:
+      PV_DATENBANK: mysql://pv:${PV_DB_PASSWORT}@db:3306/pv
+      PV_URL: ${PV_URL:-http://emulator:8080}
+
+  oberflaeche:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      - oberflaeche
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PV_DOMAIN: ${PV_DOMAIN:?PV_DOMAIN in .env setzen}
+      PV_ADMIN_NAME: ${PV_ADMIN_NAME:-admin}
+      PV_ADMIN_HASH: ${PV_ADMIN_HASH:?PV_ADMIN_HASH in .env setzen}
+    volumes:
+      - ./server/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_daten:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+  # PV-Emulator statt echtem Wechselrichter (nur für Schule/Vorführung).
+  # Der Ordner pv-emulator/ wird nicht ins Git hochgeladen, sondern auf den Server kopiert.
+  emulator:
+    profiles: [emulator]
+    build:
+      context: ${PV_EMULATOR_ORDNER:-./pv-emulator}
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        WORKDIR /app
+        COPY . .
+        RUN pip install --no-cache-dir -r requirements.txt
+        CMD ["python", "run.py", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      TZ: ${PV_ZEITZONE:-Europe/Vienna}
+    restart: unless-stopped
+
+volumes:
+  caddy_daten:
+  caddy_config:

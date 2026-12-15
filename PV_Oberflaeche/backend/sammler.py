@@ -58,13 +58,22 @@ def ereignis(code: int, meldung: str) -> None:
     print(f"[{jetzt():%H:%M:%S}] Ereignis: {meldung}")
 
 
-def anlage_beschreiben() -> None:
-    """Liest Modell und Spitzenleistung aus GetInverterInfo und speichert sie bei der Anlage."""
-    try:
-        info = next(iter(solar_api("GetInverterInfo.cgi")["Body"]["Data"].values()))
-    except Exception as fehler:  # Wechselrichter beim Start nicht erreichbar: später erneut
-        print("Anlage noch nicht erreichbar:", fehler)
-        return
+def anlage_beschreiben(warten_s: int = 60) -> None:
+    """Liest Modell und Spitzenleistung aus GetInverterInfo und speichert sie bei der Anlage.
+
+    Startet der Wechselrichter (oder Emulator) gleichzeitig mit dem Sammler, wird bis zu
+    `warten_s` Sekunden gewartet, damit das Nachladen danach nicht ins Leere läuft.
+    """
+    ende = time.monotonic() + warten_s
+    while True:
+        try:
+            info = next(iter(solar_api("GetInverterInfo.cgi")["Body"]["Data"].values()))
+            break
+        except Exception as fehler:
+            if time.monotonic() > ende:
+                print("Anlage noch nicht erreichbar:", fehler)
+                return
+            time.sleep(3)
     db.anlage_beschreiben(info.get("CustomName"), (info.get("PVPower") or 0) / 1000)
 
 

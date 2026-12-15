@@ -68,7 +68,7 @@ nav { display: flex; gap: 8px; align-items: center; }
 
 /* Raster */
 .raster-huelle { height: 100%; overflow-y: auto; overflow-x: hidden; }
-.raster-huelle:not(.schmal) { overflow-y: hidden; }
+.raster-huelle:not(.schmal) { scrollbar-width: thin; }   /* passt normal genau; ist das Fenster zu klein, wird gescrollt statt abgeschnitten */
 .raster { position: relative; }
 .kachel {
   position: absolute; left: 0; top: 0; display: flex; flex-direction: column;
@@ -88,6 +88,17 @@ nav { display: flex; gap: 8px; align-items: center; }
 .raster.bearbeiten .kachel { border: 1.5px dashed color-mix(in srgb, var(--pv) 70%, var(--rand)); }
 .raster.bearbeiten iframe { pointer-events: none; }
 .kachel.aktiv { z-index: 20; }
+/* Vergrößerte Kachel */
+.schleier { position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, var(--hintergrund) 40%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: einblenden .22s; }
+.kachel.gross { z-index: 31; background: var(--kachel); box-shadow: 0 40px 90px -30px color-mix(in srgb, var(--text) 60%, transparent); }
+.kachel.gross .kachel-kopf { font-size: 15px; cursor: zoom-out; }
+.kachel:not(.gross) .kachel-kopf { cursor: zoom-in; }
+.raster.bearbeiten .kachel-kopf { cursor: default; }
+.kachel-kopf span { flex: 1; }
+.kachel-kopf .zu { background: none; backdrop-filter: none; border: 0; padding: 0 6px; font-size: 22px; line-height: 1; color: var(--text2); cursor: pointer; }
+.kachel-kopf .zu:hover { color: var(--text); }
+@keyframes einblenden { from { opacity: 0; } }
 .kachel.gezogen { transition: width .22s, height .22s; z-index: 20; box-shadow: 0 24px 50px -16px color-mix(in srgb, var(--text) 55%, transparent); border-color: var(--pv) !important; }
 .raster.zieht { cursor: grabbing; user-select: none; }
 .platzhalter {

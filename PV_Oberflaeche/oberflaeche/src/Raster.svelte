@@ -8,8 +8,12 @@
     - Ziehen an den oberen/unteren Rand einer Reihe oder ganz nach unten → eigene neue Reihe
     - Griff rechts               → Grenze zur Nachbarkachel verschieben
     - Griff unten                → Höhe der ganzen Reihe ändern
+
+  Ansehen: Tippt man auf ein Widget (pv-widget.js meldet das), wächst die Kachel weich auf fast
+  Fenstergröße, der Inhalt wird mitskaliert. Zurück mit Esc, × oder einem Klick daneben.
 -->
 <script>
+  import { untrack } from "svelte";
   import { SPALTEN, MAX_HOEHE, metaVon, mindestBreite, mindestHoehe, ohne, einsetzen, gesamtHoehe } from "./lib/anordnung.js";
 
   let { reihen = $bindable(), widgets, bearbeiten = false, belegung = $bindable() } = $props();
@@ -23,6 +27,9 @@
   let breite = $state(0);
   let hoehe = $state(0);
   let zug = $state(null);
+  let huelle = $state();
+  let gross = $state(null);   // { id, links, oben, b, h, faktor } der vergrößerten Kachel
+  const rahmen = {};          // iframe je Widget, um Nachrichten zuzuordnen
 
   const schmal = $derived(breite > 0 && breite < 760);
   const zeilen = $derived(Math.max(1, gesamtHoehe(reihen)));
@@ -153,10 +160,50 @@
   }
 
   function entfernen(id) { reihen = ohne(reihen, id, widgets); }
+
+  // ---------------------------------------------------------------- Vergrößern
+  const RAND = 0.92;   // so viel vom sichtbaren Platz darf die große Kachel nutzen
+  const MAX_FAKTOR = 2.6;
+
+  function vergroessern(id) {
+    const p = plaetze.nachId.get(id);
+    if (!p || bearbeiten || zug) return;
+    const faktor = Math.min(MAX_FAKTOR, (breite * RAND) / p.b, (hoehe * RAND) / p.h);
+    if (faktor < 1.1) return;   // schon fast so groß wie das Fenster (z. B. der Sonnenbogen)
+    const b = p.b * faktor, h = p.h * faktor;
+    gross = { id, faktor, b, h, links: (breite - b) / 2, oben: huelle.scrollTop + (hoehe - h) / 2 };
+    // Inhalt erst hochskalieren, wenn die Kachel fast fertig gewachsen ist, sonst springt er kurz
+    setTimeout(() => gross?.id === id && rahmen[id]?.contentWindow?.postMessage({ typ: "pv-gross", faktor }, "*"), 120);
+  }
+
+  function verkleinern() {
+    if (!gross) return;
+    rahmen[gross.id]?.contentWindow?.postMessage({ typ: "pv-gross", faktor: 1 }, "*");
+    gross = null;
+  }
+
+  $effect(() => {
+    const nachricht = (e) => {
+      if (e.data?.typ === "pv-esc") return verkleinern();
+      if (e.data?.typ !== "pv-gross") return;
+      const id = Object.keys(rahmen).find((k) => rahmen[k]?.contentWindow === e.source);
+      if (id) vergroessern(id);
+    };
+    addEventListener("message", nachricht);
+    return () => removeEventListener("message", nachricht);
+  });
+  $effect(() => { if (bearbeiten) untrack(verkleinern); });
+  $effect(() => { breite; hoehe; untrack(verkleinern); });   // Fenstergröße geändert: Platz stimmt nicht mehr
 </script>
 
-<div class="raster-huelle" class:schmal bind:clientWidth={breite} bind:clientHeight={hoehe}>
+<svelte:window onkeydown={(e) => e.key === "Escape" && verkleinern()} />
+
+<div class="raster-huelle" class:schmal bind:this={huelle} bind:clientWidth={breite} bind:clientHeight={hoehe}>
   <div class="raster" class:bearbeiten class:zieht={zug} bind:this={flaeche} style:height="{plaetze.hoehe}px">
+    {#if gross}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="schleier" onclick={verkleinern}></div>
+    {/if}
     {#if zug?.art === "schieben" && plaetze.nachId.get(zug.id)}
       {@const p = plaetze.nachId.get(zug.id)}
       <div class="platzhalter" style:transform="translate({p.links}px, {p.oben}px)" style:width="{p.b}px" style:height="{p.h}px"></div>
@@ -166,11 +213,18 @@
       {@const p = plaetze.nachId.get(id)}
       {@const m = meta(id)}
       {@const gezogen = zug?.art === "schieben" && zug.id === id}
-      <div class="kachel" class:gezogen class:rahmenlos={m.rahmenlos} class:aktiv={zug && zug.id === id}
-           style:width="{p.b}px" style:height="{p.h}px"
-           style:transform="translate({gezogen ? zug.links + zug.dx : p.links}px, {gezogen ? zug.oben + zug.dy : p.oben}px)">
-        {#if !m.rahmenlos}<div class="kachel-kopf"><span>{m.name}</span></div>{/if}
-        <iframe src="/widgets/{id}/index.html" title={m.name}
+      {@const g = gross?.id === id ? gross : null}
+      <div class="kachel" class:gezogen class:rahmenlos={m.rahmenlos && !g} class:aktiv={zug && zug.id === id} class:gross={g}
+           style:width="{g ? g.b : p.b}px" style:height="{g ? g.h : p.h}px"
+           style:transform="translate({g ? g.links : gezogen ? zug.links + zug.dx : p.links}px, {g ? g.oben : gezogen ? zug.oben + zug.dy : p.oben}px)">
+        {#if !m.rahmenlos || g}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="kachel-kopf" onclick={() => (g ? verkleinern() : vergroessern(id))}>
+            <span>{m.name}</span>
+            {#if g}<button class="zu" title="Verkleinern (Esc)" aria-label="Verkleinern">×</button>{/if}
+          </div>
+        {/if}
+        <iframe bind:this={rahmen[id]} src="/widgets/{id}/index.html" title={m.name}
                 sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe>
         {#if bearbeiten}
           <!-- svelte-ignore a11y_no_static_element_interactions -->

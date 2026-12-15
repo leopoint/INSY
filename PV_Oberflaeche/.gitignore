@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .venv/
 oberflaeche/node_modules/
+pv-emulator/
+.env

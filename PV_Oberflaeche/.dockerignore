@@ -2,3 +2,5 @@ oberflaeche/node_modules
 bilder
 **/__pycache__
 daten
+.env
+pv-emulator

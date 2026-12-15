@@ -9,6 +9,8 @@
  * var(--batterie), var(--haus), var(--text), var(--text2), var(--kachel), var(--rand).
  * Fehler im Widget werden im Widget angezeigt und stören das restliche Dashboard nicht (W6).
  * Widgets scrollen nie: Ist der Inhalt größer als die Kachel, wird er automatisch verkleinert.
+ * Tippt man auf eine freie Stelle im Widget, vergrößert das Dashboard die Kachel. Knöpfe, Links
+ * und Eingabefelder lösen das nicht aus (eigene Elemente ausnehmen mit dem Attribut data-pv-klick).
  */
 (function () {
   const PV = (window.PV = { farben: {} });
@@ -29,6 +31,7 @@
     html, body { margin:0; height:100%; background:transparent; color:var(--text);
                  font-family:var(--schrift); font-size:13.5px; overflow:hidden; }
     body { box-sizing:border-box; padding:6px 18px 16px; }
+    html:not(.pv-gross) body { cursor:zoom-in; }
     .zahl { font-weight:800; letter-spacing:-0.035em; font-variant-numeric:tabular-nums; }
     .gross { font-size:clamp(30px, min(16vw, 30vh), 52px); line-height:1; }
     .einheit { font-size:.42em; font-weight:600; color:var(--text2); letter-spacing:0; margin-left:.15em; }
@@ -46,6 +49,12 @@
 
   // Farben vom Dashboard übernehmen
   window.addEventListener("message", (e) => {
+    if (e.data && e.data.typ === "pv-gross") {
+      gross = e.data.faktor || 1;
+      document.documentElement.classList.toggle("pv-gross", gross > 1);
+      PV.einpassen();
+      return;
+    }
     if (!e.data || e.data.typ !== "pv-theme") return;
     PV.farben = e.data.farben;
     for (const [name, wert] of Object.entries(PV.farben)) {
@@ -58,6 +67,18 @@
     farbFunktionen.forEach((f) => f(PV.farben));
   });
   parent.postMessage({ typ: "pv-bereit" }, "*");
+
+  // Tippen auf eine freie Stelle: Dashboard soll die Kachel vergrößern
+  document.addEventListener("click", (e) => {
+    if (gross > 1 || e.defaultPrevented) return;
+    if (e.target.closest("a, button, input, select, textarea, label, summary, [data-pv-klick]")) return;
+    if (String(window.getSelection() || "").length) return;   // Text markiert, nicht vergrößern
+    parent.postMessage({ typ: "pv-gross" }, "*");
+  });
+  // Esc schließt die große Ansicht, auch wenn der Fokus gerade im Widget liegt
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && gross > 1) parent.postMessage({ typ: "pv-esc" }, "*");
+  });
 
   PV.beiFarben = (funktion) => {
     farbFunktionen.push(funktion);
@@ -101,15 +122,25 @@
   window.addEventListener("unhandledrejection", (e) => PV.fehler(e.reason));
 
   // Inhalt an die Kachel anpassen statt zu scrollen: messen, und wenn er übersteht, verkleinern
+  // In der vergrößerten Ansicht wird zusätzlich um `gross` hochskaliert, damit alles gleich aussieht, nur größer.
   let einpassenGeplant = false;
+  let gross = 1;
   const einpassen = () => {
     einpassenGeplant = false;
     const b = document.body;
     if (!b) return;
-    b.style.zoom = "";
+    b.style.zoom = gross === 1 ? "" : String(gross);
     const hoehe = document.documentElement.clientHeight, breite = document.documentElement.clientWidth;
-    const faktor = Math.min(1, hoehe / b.scrollHeight, breite / b.scrollWidth);
-    if (faktor < 0.99) b.style.zoom = Math.max(0.45, faktor - 0.01).toFixed(3);
+    const faktor = Math.min(1, hoehe / (b.scrollHeight * gross), breite / (b.scrollWidth * gross));
+    if (faktor < 0.99) b.style.zoom = (gross * Math.max(0.45, faktor - 0.01)).toFixed(3);
+    // Diagramme (Chart.js) in voller Auflösung zeichnen, sonst werden sie beim Hochskalieren unscharf
+    const zoom = parseFloat(b.style.zoom) || 1;
+    if (window.Chart) {
+      for (const c of Object.values(window.Chart.instances)) {
+        const dpr = (window.devicePixelRatio || 1) * zoom;
+        if (c.options.devicePixelRatio !== dpr) { c.options.devicePixelRatio = dpr; c.resize(); }
+      }
+    }
   };
   PV.einpassen = () => {
     if (einpassenGeplant) return;

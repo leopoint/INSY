@@ -6,9 +6,9 @@ api.py laufen hier nur im selben Prozess. Mit Docker läuft jeder Teil in seinem
 
     python start.py                      Wechselrichter/Emulator unter http://localhost:8080
     set PV_URL=http://192.168.1.50       (Windows) andere Adresse, danach python start.py
-    set PV_DATENBANK=postgresql://pv:pv@server:5432/pv   andere Datenbank (Standard: localhost)
+    set PV_DATENBANK=mysql://pv:pv@server:3306/pv       andere Datenbank (Standard: localhost)
 
-Voraussetzung: ein laufender PostgreSQL-Server, am einfachsten mit  docker compose up -d db
+Voraussetzung: ein laufender MariaDB-Server, am einfachsten mit  docker compose up -d db
 
 Danach im Browser: http://localhost:8000  (API-Doku: http://localhost:8000/docs)
 """

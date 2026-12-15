@@ -4,20 +4,24 @@ Sammler und API rufen nur die Funktionen hier auf und wissen nichts über Tabell
 Wer die Datenbank wechseln oder Tabellen umbauen will, ändert nur diese Datei und
 datenbank/schema.sql. Sammler, API und Oberfläche bleiben unverändert.
 
-PostgreSQL läuft als eigener Server-Dienst, die Adresse kommt aus PV_DATENBANK, z. B.
-    postgresql://pv:pv@localhost:5432/pv
+MariaDB läuft als eigener Server-Dienst (auch auf einem anderen Rechner), die Adresse kommt
+aus PV_DATENBANK, z. B.
+    mysql://pv:pv@localhost:3306/pv
 """
 
+import json
 import os
+import re
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
-import psycopg
-from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
+import pymysql
+from pymysql.cursors import DictCursor
 
-DATENBANK = os.environ.get("PV_DATENBANK", "postgresql://pv:pv@localhost:5432/pv")
+DATENBANK = os.environ.get("PV_DATENBANK", "mysql://pv:pv@localhost:3306/pv")
 SCHEMA = Path(__file__).resolve().parent.parent / "datenbank" / "schema.sql"
 ANLAGE = 1   # eine Anlage pro Installation; die Tabellen könnten mehrere
 
@@ -31,22 +35,46 @@ STANDARD_EINSTELLUNGEN = {
 }
 
 
-def verbinden() -> psycopg.Connection:
-    """Öffnet eine Verbindung; Zeilen kommen als Dictionaries. Mit `with` wird am Ende gespeichert."""
-    return psycopg.connect(DATENBANK, row_factory=dict_row)
+@contextmanager
+def verbinden():
+    """Öffnet eine Verbindung und gibt einen Cursor zurück; Zeilen kommen als Dictionaries.
+
+    Am Ende des `with`-Blocks wird gespeichert (commit), bei einem Fehler alles zurückgenommen.
+    """
+    adresse = urlparse(DATENBANK)
+    con = pymysql.connect(
+        host=adresse.hostname or "localhost", port=adresse.port or 3306,
+        user=unquote(adresse.username or ""), password=unquote(adresse.password or ""),
+        database=adresse.path.lstrip("/"), charset="utf8mb4", cursorclass=DictCursor,
+    )
+    try:
+        with con.cursor() as cur:
+            yield cur
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
 
 
 def _abfrage(sql: str, *params) -> list[dict]:
-    with verbinden() as con:
-        return [dict(z) for z in con.execute(sql, params).fetchall()]
+    with verbinden() as cur:
+        cur.execute(sql, params)
+        return list(cur.fetchall())
 
 
 def _ausfuehren(sql: str, *params) -> None:
-    with verbinden() as con:
-        con.execute(sql, params)
+    with verbinden() as cur:
+        cur.execute(sql, params)
 
 
-def anlegen(url: str, versuche: int = 10) -> None:
+def _json(wert):
+    """JSON-Spalten kommen bei MariaDB als Text zurück."""
+    return json.loads(wert) if isinstance(wert, (str, bytes)) else wert
+
+
+def anlegen(url: str, versuche: int = 15) -> None:
     """Legt alle Tabellen an (falls nötig) und trägt die Anlage und die Standardeinstellungen ein.
 
     Sammler und API rufen das beide beim Start auf. Läuft die Datenbank noch nicht oder legt der
@@ -56,31 +84,28 @@ def anlegen(url: str, versuche: int = 10) -> None:
         try:
             _anlegen(url)
             return
-        except psycopg.OperationalError as fehler:
+        except (pymysql.err.OperationalError, pymysql.err.IntegrityError) as fehler:
             if versuch == versuche:
                 raise SystemExit(
-                    f"Datenbank nicht erreichbar ({DATENBANK}).\n"
-                    "Läuft der PostgreSQL-Server? Am einfachsten: docker compose up -d db\n"
+                    f"Datenbank nicht erreichbar ({re.sub(r':[^:@/]*@', ':***@', DATENBANK)}).\n"
+                    "Läuft der MariaDB-Server? Am einfachsten: docker compose up -d db\n"
                     f"Details: {fehler}"
                 )
-        except psycopg.errors.UniqueViolation:
-            pass
-        time.sleep(1)
+        time.sleep(2)
 
 
 def _anlegen(url: str) -> None:
-    with verbinden() as con:
-        con.execute(SCHEMA.read_text(encoding="utf-8"))
-        con.execute(
+    befehle = [b.strip() for b in re.sub(r"--[^\n]*", "", SCHEMA.read_text(encoding="utf-8")).split(";")]
+    with verbinden() as cur:
+        for befehl in filter(None, befehle):
+            cur.execute(befehl)
+        cur.execute(
             "INSERT INTO anlage (id, name, url) VALUES (%s, 'Meine PV-Anlage', %s) "
-            "ON CONFLICT (id) DO UPDATE SET url = excluded.url",
+            "ON DUPLICATE KEY UPDATE url = VALUES(url)",
             (ANLAGE, url),
         )
-        for schluessel, wert in STANDARD_EINSTELLUNGEN.items():
-            con.execute(
-                "INSERT INTO einstellung (schluessel, wert) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                (schluessel, wert),
-            )
+        cur.executemany("INSERT IGNORE INTO einstellung (schluessel, wert) VALUES (%s, %s)",
+                        list(STANDARD_EINSTELLUNGEN.items()))
 
 
 # ================================================================== Schreiben (Sammler)
@@ -91,17 +116,17 @@ def anlage_beschreiben(modell: str | None, leistung_kwp: float) -> None:
 
 def messwerte_nachtragen(zeilen: list[tuple]) -> None:
     """Zeilen (zeit, p_pv, p_last, p_netz, e_pv, e_bezug, e_einsp); vorhandene Werte bleiben unverändert."""
-    with verbinden() as con:
-        con.cursor().executemany(
-            "INSERT INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, e_pv_wh, e_bezug_wh, e_einspeisung_wh) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+    with verbinden() as cur:
+        cur.executemany(
+            "INSERT IGNORE INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, e_pv_wh, e_bezug_wh, e_einspeisung_wh) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             [(ANLAGE, *z) for z in zeilen],
         )
 
 
 def rohantwort_speichern(zeit: datetime, endpunkt: str, inhalt: dict) -> None:
     _ausfuehren("INSERT INTO rohantwort (anlage_id, zeit, endpunkt, json) VALUES (%s, %s, %s, %s)",
-                ANLAGE, zeit, endpunkt, Jsonb(inhalt))
+                ANLAGE, zeit, endpunkt, json.dumps(inhalt))
 
 
 def rohdaten_aufraeumen(aelter_als: datetime) -> None:
@@ -122,9 +147,9 @@ def leistung_speichern(intervall: str, pv: float, last: float, netz: float, akku
     """Leistungen ins 5-Minuten-Intervall schreiben (letzter Wert gewinnt)."""
     _ausfuehren(
         "INSERT INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, p_akku_w, soc_prozent) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (anlage_id, zeit) DO UPDATE SET "
-        "p_pv_w = excluded.p_pv_w, p_last_w = excluded.p_last_w, p_netz_w = excluded.p_netz_w, "
-        "p_akku_w = excluded.p_akku_w, soc_prozent = excluded.soc_prozent",
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE "
+        "p_pv_w = VALUES(p_pv_w), p_last_w = VALUES(p_last_w), p_netz_w = VALUES(p_netz_w), "
+        "p_akku_w = VALUES(p_akku_w), soc_prozent = VALUES(soc_prozent)",
         ANLAGE, intervall, pv, last, netz, akku, soc,
     )
 
@@ -147,12 +172,15 @@ def letzte_rohantwort(endpunkt: str) -> dict | None:
         "SELECT zeit, json FROM rohantwort WHERE anlage_id = %s AND endpunkt = %s ORDER BY id DESC LIMIT 1",
         ANLAGE, endpunkt,
     )
-    return zeilen[0] if zeilen else None
+    if not zeilen:
+        return None
+    return {**zeilen[0], "json": _json(zeilen[0]["json"])}
 
 
 def rohdaten(anzahl: int) -> list[dict]:
-    return _abfrage("SELECT zeit, endpunkt, json FROM rohantwort WHERE anlage_id = %s ORDER BY id DESC LIMIT %s",
-                    ANLAGE, anzahl)
+    zeilen = _abfrage("SELECT zeit, endpunkt, json FROM rohantwort WHERE anlage_id = %s ORDER BY id DESC LIMIT %s",
+                      ANLAGE, anzahl)
+    return [{**z, "json": _json(z["json"])} for z in zeilen]
 
 
 def ereignisse(anzahl: int) -> list[dict]:
@@ -170,12 +198,12 @@ def messwerte(von: str, bis_ausschliesslich: str) -> list[dict]:
 
 def ertrag(periode: str, anzahl: int) -> list[dict]:
     """kWh je Tag, Monat oder Jahr, älteste zuerst."""
-    format_ = {"tag": "YYYY-MM-DD", "monat": "YYYY-MM", "jahr": "YYYY"}[periode]
+    format_ = {"tag": "%Y-%m-%d", "monat": "%Y-%m", "jahr": "%Y"}[periode]
     zeilen = _abfrage(
-        "SELECT to_char(zeit, %s) AS periode, "
-        "ROUND((SUM(e_pv_wh) / 1000)::numeric, 2)::float AS erzeugt_kwh, "
-        "ROUND((SUM(e_einspeisung_wh) / 1000)::numeric, 2)::float AS eingespeist_kwh, "
-        "ROUND((SUM(e_bezug_wh) / 1000)::numeric, 2)::float AS bezogen_kwh "
+        "SELECT DATE_FORMAT(zeit, %s) AS periode, "
+        "ROUND(SUM(e_pv_wh) / 1000, 2) AS erzeugt_kwh, "
+        "ROUND(SUM(e_einspeisung_wh) / 1000, 2) AS eingespeist_kwh, "
+        "ROUND(SUM(e_bezug_wh) / 1000, 2) AS bezogen_kwh "
         "FROM messwert WHERE anlage_id = %s GROUP BY periode ORDER BY periode DESC LIMIT %s",
         format_, ANLAGE, anzahl,
     )
@@ -199,42 +227,43 @@ def einstellungen() -> dict[str, str]:
 
 
 def einstellungen_speichern(werte: dict[str, str]) -> None:
-    with verbinden() as con:
-        con.cursor().executemany(
+    with verbinden() as cur:
+        cur.executemany(
             "INSERT INTO einstellung (schluessel, wert) VALUES (%s, %s) "
-            "ON CONFLICT (schluessel) DO UPDATE SET wert = excluded.wert",
+            "ON DUPLICATE KEY UPDATE wert = VALUES(wert)",
             list(werte.items()),
         )
 
 
 def widgets_abgleichen(widgets: list[dict]) -> None:
     """Hält die Tabelle `widget` mit dem Widget-Ordner gleich."""
-    with verbinden() as con:
-        con.cursor().executemany(
+    with verbinden() as cur:
+        cur.executemany(
             "INSERT INTO widget (id, name, beschreibung, version, mitgeliefert) VALUES (%s, %s, %s, %s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET name = excluded.name, beschreibung = excluded.beschreibung, "
-            "version = excluded.version, mitgeliefert = excluded.mitgeliefert",
+            "ON DUPLICATE KEY UPDATE name = VALUES(name), beschreibung = VALUES(beschreibung), "
+            "version = VALUES(version), mitgeliefert = VALUES(mitgeliefert)",
             [(w["id"], w["name"], w["beschreibung"], w["version"], w["mitgeliefert"]) for w in widgets],
         )
 
 
 def widget_entfernen(widget_id: str) -> None:
-    with verbinden() as con:
-        con.execute("DELETE FROM dashboard_platz WHERE widget_id = %s", (widget_id,))
-        con.execute("DELETE FROM widget WHERE id = %s", (widget_id,))
+    with verbinden() as cur:
+        cur.execute("DELETE FROM dashboard_platz WHERE widget_id = %s", (widget_id,))
+        cur.execute("DELETE FROM widget WHERE id = %s", (widget_id,))
 
 
 def dashboard() -> list[dict]:
-    return _abfrage("SELECT * FROM dashboard_platz ORDER BY y, x, id")
+    zeilen = _abfrage("SELECT * FROM dashboard_platz ORDER BY y, x, id")
+    return [{**z, "sichtbar": bool(z["sichtbar"]), "optionen": _json(z["optionen"])} for z in zeilen]
 
 
 def dashboard_speichern(plaetze: list[dict]) -> None:
     """Ersetzt die ganze Anordnung. plaetze: widget_id, x, y, breite, hoehe, sichtbar, optionen."""
-    with verbinden() as con:
-        con.execute("DELETE FROM dashboard_platz")
-        con.cursor().executemany(
+    with verbinden() as cur:
+        cur.execute("DELETE FROM dashboard_platz")
+        cur.executemany(
             "INSERT INTO dashboard_platz (widget_id, x, y, breite, hoehe, sichtbar, optionen) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s)",
             [(p["widget_id"], p["x"], p["y"], p["breite"], p["hoehe"], p.get("sichtbar", True),
-              Jsonb(p["optionen"]) if p.get("optionen") else None) for p in plaetze],
+              json.dumps(p["optionen"]) if p.get("optionen") else None) for p in plaetze],
         )

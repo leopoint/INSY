@@ -1,0 +1,12 @@
+# Webserver vor sonnenstand: HTTPS (Zertifikat von Let's Encrypt, automatisch) und Passwortschutz.
+{$PV_DOMAIN} {
+	encode zstd gzip
+
+	# Lesen darf jeder, alles was etwas ändert (Bearbeiten, Farben, eigene Widgets) braucht das Passwort
+	@aendern method POST PUT PATCH DELETE
+	basic_auth @aendern {
+		{$PV_ADMIN_NAME} {$PV_ADMIN_HASH}
+	}
+
+	reverse_proxy oberflaeche:80
+}

@@ -1,6 +1,6 @@
 # Vier eigenständige Teile, jeder in seinem eigenen Container:
 #
-#   db           PostgreSQL-Datenbank            (Tabellen: datenbank/schema.sql)
+#   db           MariaDB-Datenbank               (Tabellen: datenbank/schema.sql)
 #   sammler      liest den Wechselrichter, schreibt in die Datenbank
 #   api          REST-API unter /api/v1, liest und schreibt die Datenbank, liefert die Widgets
 #   oberflaeche  Webserver für die fertige Oberfläche (frontend/), leitet /api weiter an die API
@@ -8,25 +8,28 @@
 # Alles starten:                    docker compose up -d
 # Nur einen Teil neu bauen/starten: docker compose up -d --build api      (die anderen laufen weiter)
 # Danach im Browser:                http://localhost:8000   (API direkt: http://localhost:8001/docs)
+# Auf einem Server im Internet:     siehe server/ und README, Abschnitt "Auf einem Server betreiben"
 #
 # Die Teile reden nur über feste Schnittstellen miteinander: Oberfläche → API über HTTP (/api/v1),
 # Sammler und API → Datenbank nur über backend/db.py. Deshalb lässt sich jeder Teil austauschen.
 services:
   db:
-    image: postgres:16
+    image: mariadb:11
     environment:
-      POSTGRES_USER: pv
-      POSTGRES_PASSWORD: pv
-      POSTGRES_DB: pv
+      MARIADB_USER: pv
+      MARIADB_PASSWORD: pv
+      MARIADB_DATABASE: pv
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      TZ: ${PV_ZEITZONE:-Europe/Vienna}
     ports:
-      - "${PV_DB_PORT:-5432}:5432"  # auch für eigene Programme (z. B. pgAdmin) erreichbar
+      - "${PV_DB_PORT:-3306}:3306"  # auch für eigene Programme (z. B. HeidiSQL, DBeaver) erreichbar
     volumes:
-      - pgdaten:/var/lib/postgresql/data
+      - mariadaten:/var/lib/mysql
       - ./datenbank/schema.sql:/docker-entrypoint-initdb.d/1_schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pv"]
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 3s
-      retries: 20
+      retries: 30
 
   sammler:
     build: .
@@ -35,9 +38,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      PV_DATENBANK: postgresql://pv:pv@db:5432/pv
+      PV_DATENBANK: mysql://pv:pv@db:3306/pv
       # Adresse des Wechselrichters bzw. PV-Emulators (vom Container aus gesehen)
       PV_URL: ${PV_URL:-http://host.docker.internal:8080}
+      TZ: ${PV_ZEITZONE:-Europe/Vienna}   # Uhrzeit der Anlage, sonst rechnet der Container in UTC
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -49,9 +53,10 @@ services:
       db:
         condition: service_healthy
     environment:
-      PV_DATENBANK: postgresql://pv:pv@db:5432/pv
+      PV_DATENBANK: mysql://pv:pv@db:3306/pv
       PV_URL: ${PV_URL:-http://host.docker.internal:8080}
       PV_OBERFLAECHE: "0"           # die Oberfläche liefert ihr eigener Webserver aus
+      TZ: ${PV_ZEITZONE:-Europe/Vienna}
     ports:
       - "8001:8000"                 # API direkt, z. B. für eigene Skripte
     volumes:
@@ -70,4 +75,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  pgdaten:
+  mariadaten:
