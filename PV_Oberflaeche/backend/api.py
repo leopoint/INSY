@@ -38,6 +38,21 @@ app = FastAPI(
 # Widgets laufen in einem abgeschotteten iframe (eigener "Origin"), deshalb CORS für Lesezugriffe
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
 
+
+# Zweite Schutzschicht für Widgets: Auch wenn jemand eine Widget-Seite direkt im Browser öffnet
+# (neuer Tab, Popup aus einem Widget), läuft sie abgeschottet wie im iframe. Ohne das hätte ein
+# böses Widget dort denselben Origin wie das Dashboard und könnte mit dessen Anmeldung schreiben.
+WIDGET_SANDBOX = "sandbox allow-scripts allow-downloads allow-popups"
+
+
+@app.middleware("http")
+async def widgets_abschotten(request, call_next):
+    antwort = await call_next(request)
+    if request.url.path.startswith("/widgets/"):
+        antwort.headers["Content-Security-Policy"] = WIDGET_SANDBOX
+        antwort.headers["X-Content-Type-Options"] = "nosniff"
+    return antwort
+
 db.anlegen(os.environ.get("PV_URL", "http://localhost:8080"))
 
 

@@ -1,8 +1,8 @@
 """Datenzugriff: die EINZIGE Stelle im Projekt, die SQL enthält.
 
 Sammler und API rufen nur die Funktionen hier auf und wissen nichts über Tabellen oder SQL.
-Wer die Datenbank wechseln oder Tabellen umbauen will, ändert nur diese Datei und
-datenbank/schema.sql. Sammler, API und Oberfläche bleiben unverändert.
+Wer die Datenbank wechseln oder Tabellen umbauen will, ändert nur diese Datei und legt eine
+neue Migration in datenbank/migrationen/ an. Sammler, API und Oberfläche bleiben unverändert.
 
 MariaDB läuft als eigener Server-Dienst (auch auf einem anderen Rechner), die Adresse kommt
 aus PV_DATENBANK, z. B.
@@ -22,7 +22,7 @@ import pymysql
 from pymysql.cursors import DictCursor
 
 DATENBANK = os.environ.get("PV_DATENBANK", "mysql://pv:pv@localhost:3306/pv")
-SCHEMA = Path(__file__).resolve().parent.parent / "datenbank" / "schema.sql"
+MIGRATIONEN = Path(__file__).resolve().parent.parent / "datenbank" / "migrationen"
 ANLAGE = 1   # eine Anlage pro Installation; die Tabellen könnten mehrere
 
 # Startwerte, die das Startfenster später überschreibt
@@ -94,11 +94,45 @@ def anlegen(url: str, versuche: int = 15) -> None:
         time.sleep(2)
 
 
-def _anlegen(url: str) -> None:
-    befehle = [b.strip() for b in re.sub(r"--[^\n]*", "", SCHEMA.read_text(encoding="utf-8")).split(";")]
-    with verbinden() as cur:
-        for befehl in filter(None, befehle):
+def _befehle(datei: Path) -> list[str]:
+    """Zerlegt eine SQL-Datei in einzelne Befehle (Kommentare mit -- werden entfernt)."""
+    text = re.sub(r"--[^\n]*", "", datei.read_text(encoding="utf-8"))
+    return [b.strip() for b in text.split(";") if b.strip()]
+
+
+def migrieren(cur) -> list[str]:
+    """Spielt alle Dateien aus datenbank/migrationen/ ein, die hier noch fehlen. Gibt ihre Namen zurück."""
+    cur.execute("CREATE TABLE IF NOT EXISTS schema_version ("
+                "version INT PRIMARY KEY, name VARCHAR(200) NOT NULL, "
+                "eingespielt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+    cur.execute("SELECT version FROM schema_version")
+    vorhanden = {z["version"] for z in cur.fetchall()}
+    dateien = sorted(MIGRATIONEN.glob("[0-9][0-9][0-9]_*.sql"))
+    bekannt = {int(d.name[:3]) for d in dateien}
+    if vorhanden - bekannt:
+        print(f"Achtung: Die Datenbank hat Migrationen {sorted(vorhanden - bekannt)}, die dieser Code nicht kennt. "
+              "Ist der Code älter als die Datenbank?")
+    neu = []
+    for datei in dateien:
+        version = int(datei.name[:3])
+        if version in vorhanden:
+            continue
+        for befehl in _befehle(datei):
             cur.execute(befehl)
+        cur.execute("INSERT INTO schema_version (version, name) VALUES (%s, %s)", (version, datei.name))
+        neu.append(datei.name)
+    return neu
+
+
+def _anlegen(url: str) -> None:
+    with verbinden() as cur:
+        # Starten Sammler und API gleichzeitig, migriert nur einer, der andere wartet
+        cur.execute("SELECT GET_LOCK('sonnenstand_migration', 60)")
+        try:
+            for name in migrieren(cur):
+                print("Migration eingespielt:", name)
+        finally:
+            cur.execute("SELECT RELEASE_LOCK('sonnenstand_migration')")
         cur.execute(
             "INSERT INTO anlage (id, name, url) VALUES (%s, 'Meine PV-Anlage', %s) "
             "ON DUPLICATE KEY UPDATE url = VALUES(url)",

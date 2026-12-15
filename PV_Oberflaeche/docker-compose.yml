@@ -1,6 +1,7 @@
 # Vier eigenständige Teile, jeder in seinem eigenen Container:
 #
-#   db           MariaDB-Datenbank               (Tabellen: datenbank/schema.sql)
+#   db           MariaDB-Datenbank               (Tabellen: datenbank/migrationen/)
+#   backup       sichert die Datenbank jede Nacht nach backups/
 #   sammler      liest den Wechselrichter, schreibt in die Datenbank
 #   api          REST-API unter /api/v1, liest und schreibt die Datenbank, liefert die Widgets
 #   oberflaeche  Webserver für die fertige Oberfläche (frontend/), leitet /api weiter an die API
@@ -25,11 +26,25 @@ services:
       - "${PV_DB_PORT:-3306}:3306"  # auch für eigene Programme (z. B. HeidiSQL, DBeaver) erreichbar
     volumes:
       - mariadaten:/var/lib/mysql
-      - ./datenbank/schema.sql:/docker-entrypoint-initdb.d/1_schema.sql:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 3s
       retries: 30
+
+  backup:
+    # Sichert die Datenbank jede Nacht nach backups/ (Skript: datenbank/backup.sh)
+    image: mariadb:11
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["bash", "/skripte/backup.sh"]
+    environment:
+      TZ: ${PV_ZEITZONE:-Europe/Vienna}
+      BACKUP_ANZAHL: ${PV_BACKUP_ANZAHL:-14}
+    volumes:
+      - ./backups:/backups
+      - ./datenbank/backup.sh:/skripte/backup.sh:ro
+    restart: unless-stopped
 
   sammler:
     build: .

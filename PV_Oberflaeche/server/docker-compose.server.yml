@@ -14,6 +14,10 @@ services:
     environment:
       MARIADB_PASSWORD: ${PV_DB_PASSWORT:?PV_DB_PASSWORT in .env setzen}
 
+  backup:
+    environment:
+      PV_DB_PASSWORT: ${PV_DB_PASSWORT}
+
   sammler:
     environment:
       PV_DATENBANK: mysql://pv:${PV_DB_PASSWORT}@db:3306/pv

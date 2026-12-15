@@ -1,6 +1,6 @@
--- Datenbank der PV-Oberfläche (MariaDB), 7 Tabellen, siehe ER-Diagramm in der Architektur (Punkt 2.5).
--- Wird beim Start von Sammler oder API automatisch angelegt (backend/db.py → anlegen).
--- Läuft auch unter MySQL 8.
+-- Migration 001: die 7 Grundtabellen (siehe ER-Diagramm in der Architektur, Punkt 2.5).
+-- Läuft auch unter MySQL 8. Diese Datei wird nie mehr geändert: Neue Spalten oder Tabellen
+-- kommen als neue Datei 002_…, 003_… dazu (siehe datenbank/README.md).
 
 CREATE TABLE IF NOT EXISTS anlage (
     id            INT AUTO_INCREMENT PRIMARY KEY,

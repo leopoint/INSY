@@ -42,7 +42,7 @@ Wechselrichter / PV-Emulator
         │  Solar API V1, alle 10 s
         ▼
    ① Sammler ──── db.py ────▶ ② Datenbank (MariaDB)    ◀──── db.py ──── ③ API (FastAPI)
-                               Tabellen: datenbank/schema.sql              │  HTTP /api/v1 (JSON, CSV)
+                               Tabellen: datenbank/migrationen/            │  HTTP /api/v1 (JSON, CSV)
                                                                            ▼
                                     ④ Oberfläche (Svelte, Widgets)   Eigene Skripte, Excel, …
 ```
@@ -50,14 +50,14 @@ Wechselrichter / PV-Emulator
 | Teil | Ordner | Schnittstelle nach außen | Container |
 | --- | --- | --- | --- |
 | ① Sammler | `backend/sammler.py` | schreibt nur über die Funktionen in `backend/db.py` | `sammler` |
-| ② Datenbank | `datenbank/schema.sql` | 7 Tabellen (siehe ER-Diagramm), nur `db.py` enthält SQL | `db` |
+| ② Datenbank | `datenbank/migrationen/` | 7 Tabellen (siehe ER-Diagramm) als nummerierte Migrationen, nur `db.py` enthält SQL | `db` |
 | ③ API | `backend/api.py` | REST unter `/api/v1/…`, Doku unter `/docs`, liefert auch die Widget-Dateien | `api` (Port 8001) |
 | ④ Oberfläche | `oberflaeche/` (Quelle), `frontend/` (fertig gebaut), `widgets/` | ruft nur die API über HTTP auf, kennt die Datenbank nicht | `oberflaeche` (Port 8000) |
 
 Was das in der Praxis heißt:
 
 - **Oberfläche ändern:** Nur `oberflaeche/` bearbeiten und neu bauen. Datenbank, Sammler und API laufen weiter. Man könnte die Oberfläche auch komplett durch eine andere ersetzen (z. B. eine Handy-App), solange sie `/api/v1` benutzt.
-- **Datenbank ändern oder umziehen:** Tabellen stehen in `datenbank/schema.sql`, alle Abfragen in `backend/db.py`. Sammler und API merken davon nichts, solange die Funktionen in `db.py` gleich heißen. Die Adresse kommt aus `PV_DATENBANK`, die Datenbank kann also auf einem eigenen Server liegen.
+- **Datenbank ändern oder umziehen:** Tabellen entstehen aus den nummerierten Dateien in `datenbank/migrationen/` (neue Spalte = neue Datei, siehe `datenbank/README.md`), alle Abfragen in `backend/db.py`. Sammler und API merken davon nichts, solange die Funktionen in `db.py` gleich heißen. Die Adresse kommt aus `PV_DATENBANK`, die Datenbank kann also auf einem eigenen Server liegen.
 - **Anderen Wechselrichter anbinden:** Nur `sammler.py` ändern. API und Oberfläche bleiben gleich.
 - **Einen Teil neu starten:** `docker compose up -d --build api` (oder `sammler`, `oberflaeche`). Die anderen Container laufen weiter.
 
@@ -89,6 +89,20 @@ Die Datei `.env` erklärt jeden Eintrag. Wichtig: Das Datenbank-Passwort gilt ab
 
 Mit einem echten Wechselrichter: Der ist meist nur im Heimnetz erreichbar. Dann läuft nur der Sammler zu Hause (z. B. auf einem Raspberry Pi mit `python backend/sammler.py` und `PV_DATENBANK` auf den Server), alles andere bleibt auf dem Server. Dafür muss in `server/docker-compose.server.yml` der Datenbank-Port 3306 wieder freigegeben werden, am besten nur für die eigene IP-Adresse.
 
+## Backup
+
+Der Container `backup` sichert die Datenbank jede Nacht um 3 Uhr in den Ordner `backups/` und behält die letzten 14 Sicherungen (`PV_BACKUP_ANZAHL`). Für echte Sicherheit die Dateien zusätzlich auf einen anderen Rechner kopieren.
+
+```bash
+docker compose run --rm backup jetzt                                        # sofort sichern
+docker compose run --rm backup zurueck sonnenstand_2026-12-15_0300.sql.gz   # zurückspielen
+docker compose restart sammler api
+```
+
+## Datenbank ändern
+
+Die Tabellen entstehen aus nummerierten Dateien in `datenbank/migrationen/`. Beim Start spielen Sammler oder API fehlende Dateien automatisch ein und merken sich das in der Tabelle `schema_version`. Eine neue Spalte ist deshalb eine neue Datei (`002_….sql`), eine eingespielte Datei wird nie mehr geändert. Details in `datenbank/README.md`.
+
 ## API (Auszug)
 
 | Endpunkt | Liefert |
@@ -110,6 +124,8 @@ print(requests.get("http://localhost:8000/api/v1/live").json()["pv_w"])
 ## Widget vergrößern
 
 Ein Tipp auf eine freie Stelle in einem Widget (oder auf seinen Namen) lässt die Kachel weich auf fast Fenstergröße wachsen. Der Inhalt wird mitskaliert und bleibt scharf, Diagramme werden neu gezeichnet. Knöpfe und Eingabefelder im Widget funktionieren weiter normal und vergrößern nichts. Zurück geht es mit **Esc**, mit **×** oder mit einem Klick daneben. Eigene Widgets können das automatisch, sobald sie `pv-widget.js` einbinden.
+
+Sicherheit: Widgets laufen in einem abgeschotteten iframe ohne Zugriff auf das Dashboard. Zusätzlich schickt die API für alle Widget-Dateien den Header `Content-Security-Policy: sandbox`. Damit bleibt ein Widget auch dann abgeschottet, wenn man es direkt im Browser oder als Popup öffnet, und kann nie mit der Anmeldung des Dashboards etwas ändern.
 
 Ist das Fenster zu klein für alle Kacheln, lässt sich das Dashboard scrollen, statt etwas abzuschneiden.
 

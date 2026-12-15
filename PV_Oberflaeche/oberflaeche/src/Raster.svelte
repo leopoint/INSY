@@ -225,7 +225,7 @@
           </div>
         {/if}
         <iframe bind:this={rahmen[id]} src="/widgets/{id}/index.html" title={m.name}
-                sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe>
+                sandbox="allow-scripts allow-downloads allow-popups"></iframe>
         {#if bearbeiten}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="deckel" onpointerdown={(e) => ziehenStart(e, id)} onpointermove={ziehen}

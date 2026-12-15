@@ -1,0 +1,4 @@
+# Skripte laufen in Linux-Containern: immer mit LF-Zeilenenden auschecken, auch unter Windows
+*.sh text eol=lf
+server/Caddyfile text eol=lf
+*.conf text eol=lf
