@@ -1,5 +1,9 @@
 """Startet alles mit einem Befehl (M8): Sammler im Hintergrund + API-Server mit Oberfläche.
 
+Praktisch zum Entwickeln ohne Docker. Die drei Teile bleiben trotzdem getrennt: sammler.py und
+api.py laufen hier nur im selben Prozess. Mit Docker läuft jeder Teil in seinem eigenen Container
+(siehe docker-compose.yml).
+
     python start.py                      Wechselrichter/Emulator unter http://localhost:8080
     set PV_URL=http://192.168.1.50       (Windows) andere Adresse, danach python start.py
     set PV_DATENBANK=postgresql://pv:pv@server:5432/pv   andere Datenbank (Standard: localhost)

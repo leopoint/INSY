@@ -1,9 +1,11 @@
 """API-Server (FastAPI): der einzige Weg zu den Daten, für Widgets und eigene Skripte.
 
-Liefert außerdem die Oberfläche (frontend/) und die Widgets (widgets/) aus.
+Eigenständiger Teil: kennt die Datenbank nur über die Funktionen in db.py (kein SQL hier)
+und die Oberfläche nur über HTTP. Liefert die Widgets (widgets/) aus und, wenn gewünscht,
+auch die fertig gebaute Oberfläche (frontend/).
 Automatische Dokumentation zum Ausprobieren: http://localhost:8000/docs
 
-Start:  uvicorn api:app --app-dir backend --port 8000
+Start allein:  uvicorn api:app --app-dir backend --port 8000
 """
 
 import csv
@@ -20,14 +22,12 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 import db
 
 BASIS = Path(__file__).resolve().parent.parent
 WIDGET_ORDNER = Path(os.environ.get("PV_WIDGETS", BASIS / "widgets"))
-ANLAGE = 1
 
 app = FastAPI(
     title="PV-Oberfläche API",
@@ -43,23 +43,6 @@ db.anlegen(os.environ.get("PV_URL", "http://localhost:8080"))
 
 # ------------------------------------------------------------------ Hilfsfunktionen
 
-def abfrage(sql: str, *params) -> list[dict]:
-    with db.verbinden() as con:
-        return [dict(z) for z in con.execute(sql, params).fetchall()]
-
-
-def einstellungen_lesen() -> dict[str, str]:
-    return {z["schluessel"]: z["wert"] for z in abfrage("SELECT * FROM einstellung")}
-
-
-def letzte_rohantwort(endpunkt: str) -> dict | None:
-    zeilen = abfrage(
-        "SELECT zeit, json FROM rohantwort WHERE anlage_id = %s AND endpunkt = %s ORDER BY id DESC LIMIT 1",
-        ANLAGE, endpunkt,
-    )
-    return zeilen[0] if zeilen else None
-
-
 def zeitraum(von: str | None, bis: str | None) -> tuple[str, str]:
     """Standard ist heute; 'bis' gilt inklusive des ganzen Tages."""
     von = von or date.today().isoformat()
@@ -71,7 +54,7 @@ def zeitraum(von: str | None, bis: str | None) -> tuple[str, str]:
 
 @app.get("/api/v1/live", tags=["Messdaten"], summary="Aktuelle Leistungen (M1)")
 def live():
-    roh = letzte_rohantwort("GetPowerFlowRealtimeData.fcgi")
+    roh = db.letzte_rohantwort("GetPowerFlowRealtimeData.fcgi")
     if not roh:
         raise HTTPException(503, "Noch keine Daten, läuft der Sammler?")
     daten = roh["json"]["Body"]["Data"]
@@ -92,10 +75,8 @@ def live():
 
 @app.get("/api/v1/status", tags=["Messdaten"], summary="Zustand und letzter Kontakt (M5)")
 def status():
-    roh = letzte_rohantwort("GetPowerFlowRealtimeData.fcgi")
-    ereignisse = abfrage(
-        "SELECT zeit, statuscode, meldung FROM ereignis WHERE anlage_id = %s ORDER BY id DESC LIMIT 10", ANLAGE
-    )
+    roh = db.letzte_rohantwort("GetPowerFlowRealtimeData.fcgi")
+    ereignisse = db.ereignisse(10)
     sekunden = None
     if roh:
         sekunden = int((datetime.now() - roh["zeit"]).total_seconds())
@@ -115,30 +96,17 @@ def status():
 def messwerte(von: str | None = Query(None, description="YYYY-MM-DD, Standard heute"),
               bis: str | None = Query(None, description="YYYY-MM-DD inklusive")):
     a, b = zeitraum(von, bis)
-    return abfrage(
-        "SELECT zeit, p_pv_w, p_last_w, p_netz_w, p_akku_w, soc_prozent, e_pv_wh, e_bezug_wh, e_einspeisung_wh "
-        "FROM messwert WHERE anlage_id = %s AND zeit >= %s AND zeit < %s ORDER BY zeit",
-        ANLAGE, a, b,
-    )
+    return db.messwerte(a, b)
 
 
 @app.get("/api/v1/ertrag", tags=["Messdaten"], summary="Ertrag in kWh je Tag, Monat oder Jahr (M4)")
 def ertrag(periode: Literal["tag", "monat", "jahr"] = "tag", anzahl: int = Query(14, ge=1, le=366)):
-    format_ = {"tag": "YYYY-MM-DD", "monat": "YYYY-MM", "jahr": "YYYY"}[periode]
-    zeilen = abfrage(
-        "SELECT to_char(zeit, %s) AS periode, "
-        "ROUND((SUM(e_pv_wh) / 1000)::numeric, 2)::float AS erzeugt_kwh, "
-        "ROUND((SUM(e_einspeisung_wh) / 1000)::numeric, 2)::float AS eingespeist_kwh, "
-        "ROUND((SUM(e_bezug_wh) / 1000)::numeric, 2)::float AS bezogen_kwh "
-        "FROM messwert WHERE anlage_id = %s GROUP BY periode ORDER BY periode DESC LIMIT %s",
-        format_, ANLAGE, anzahl,
-    )
-    return list(reversed(zeilen))
+    return db.ertrag(periode, anzahl)
 
 
 @app.get("/api/v1/ersparnis", tags=["Messdaten"], summary="Gespartes Geld in Euro")
 def ersparnis():
-    e = einstellungen_lesen()
+    e = db.einstellungen()
     preis, tarif = float(e["strompreis_eur_kwh"]), float(e["einspeisetarif_eur_kwh"])
     heute = date.today()
     grenzen = {
@@ -149,12 +117,8 @@ def ersparnis():
     }
     ergebnis = {"strompreis_eur_kwh": preis, "einspeisetarif_eur_kwh": tarif}
     for name, ab in grenzen.items():
-        z = abfrage(
-            "SELECT COALESCE(SUM(GREATEST(COALESCE(e_pv_wh, 0) - COALESCE(e_einspeisung_wh, 0), 0)), 0) AS eigen, "
-            "COALESCE(SUM(e_einspeisung_wh), 0) AS einsp FROM messwert WHERE anlage_id = %s AND zeit >= %s",
-            ANLAGE, ab,
-        )[0]
-        ergebnis[name] = round(z["eigen"] / 1000 * preis + z["einsp"] / 1000 * tarif, 2)
+        eigen, einsp = db.energie_seit(ab)
+        ergebnis[name] = round(eigen / 1000 * preis + einsp / 1000 * tarif, 2)
     return ergebnis
 
 
@@ -175,14 +139,12 @@ def export(von: str | None = None, bis: str | None = None, format: Literal["csv"
 
 @app.get("/api/v1/rohdaten", tags=["Messdaten"], summary="Original-Antworten des Wechselrichters (S1)")
 def rohdaten(anzahl: int = Query(1, ge=1, le=50)):
-    return abfrage(
-        "SELECT zeit, endpunkt, json FROM rohantwort WHERE anlage_id = %s ORDER BY id DESC LIMIT %s", ANLAGE, anzahl
-    )
+    return db.rohdaten(anzahl)
 
 
 @app.get("/api/v1/anlage", tags=["Messdaten"], summary="Name, Modell und Leistung der Anlage")
 def anlage():
-    return abfrage("SELECT * FROM anlage WHERE id = %s", ANLAGE)[0]
+    return db.anlage()
 
 
 # ------------------------------------------------------------------ Widgets und Dashboard
@@ -210,13 +172,7 @@ def widgets():
             "x": meta.get("x"),          # Standardplatz beim ersten Start (optional)
             "y": meta.get("y"),
         })
-    with db.verbinden() as con:
-        con.cursor().executemany(
-            "INSERT INTO widget (id, name, beschreibung, version, mitgeliefert) VALUES (%s, %s, %s, %s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET name = excluded.name, beschreibung = excluded.beschreibung, "
-            "version = excluded.version, mitgeliefert = excluded.mitgeliefert",
-            [(w["id"], w["name"], w["beschreibung"], w["version"], w["mitgeliefert"]) for w in gefunden],
-        )
+    db.widgets_abgleichen(gefunden)
     return gefunden
 
 
@@ -232,7 +188,7 @@ class Platz(BaseModel):
 
 @app.get("/api/v1/dashboard", tags=["Oberfläche"], summary="Welche Widgets wo sitzen (W1)")
 def dashboard_lesen():
-    return abfrage("SELECT * FROM dashboard_platz ORDER BY y, x, id")
+    return db.dashboard()
 
 
 @app.put("/api/v1/dashboard", tags=["Oberfläche"], summary="Anordnung speichern (W0, W1)")
@@ -241,14 +197,7 @@ def dashboard_speichern(plaetze: list[Platz]):
     for p in plaetze:
         if p.widget_id not in bekannt:
             raise HTTPException(400, f"Unbekanntes Widget: {p.widget_id}")
-    with db.verbinden() as con:
-        con.execute("DELETE FROM dashboard_platz")
-        con.cursor().executemany(
-            "INSERT INTO dashboard_platz (widget_id, x, y, breite, hoehe, sichtbar, optionen) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            [(p.widget_id, p.x, p.y, p.breite, p.hoehe, p.sichtbar,
-              Jsonb(p.optionen) if p.optionen else None) for p in plaetze],
-        )
+    db.dashboard_speichern([p.model_dump() for p in plaetze])
     return dashboard_lesen()
 
 
@@ -257,7 +206,7 @@ ERLAUBTE_EINSTELLUNGEN = {"strompreis_eur_kwh", "einspeisetarif_eur_kwh", "farbs
 
 @app.get("/api/v1/einstellungen", tags=["Oberfläche"], summary="Preise, Farbschema und Farben")
 def einstellungen():
-    return {k: v for k, v in einstellungen_lesen().items() if k in ERLAUBTE_EINSTELLUNGEN}
+    return {k: v for k, v in db.einstellungen().items() if k in ERLAUBTE_EINSTELLUNGEN}
 
 
 @app.put("/api/v1/einstellungen", tags=["Oberfläche"], summary="Einstellungen ändern (Startfenster, W8)")
@@ -265,12 +214,7 @@ def einstellungen_speichern(werte: dict[str, str]):
     unbekannt = set(werte) - ERLAUBTE_EINSTELLUNGEN
     if unbekannt:
         raise HTTPException(400, f"Unbekannte Einstellung: {', '.join(sorted(unbekannt))}")
-    with db.verbinden() as con:
-        con.cursor().executemany(
-            "INSERT INTO einstellung (schluessel, wert) VALUES (%s, %s) "
-            "ON CONFLICT (schluessel) DO UPDATE SET wert = excluded.wert",
-            list(werte.items()),
-        )
+    db.einstellungen_speichern(werte)
     return einstellungen()
 
 
@@ -373,19 +317,23 @@ def widget_loeschen(widget_id: str):
     ordner = widget_ordner(widget_id)
     if mitgeliefert(ordner):
         raise HTTPException(403, "Mitgelieferte Widgets können nicht gelöscht werden.")
-    with db.verbinden() as con:
-        con.execute("DELETE FROM dashboard_platz WHERE widget_id = %s", (widget_id,))
-        con.execute("DELETE FROM widget WHERE id = %s", (widget_id,))
+    db.widget_entfernen(widget_id)
     shutil.rmtree(ordner)
     return {"geloescht": widget_id}
 
 
-# ------------------------------------------------------------------ Oberfläche ausliefern
+# ------------------------------------------------------------------ Widgets und (optional) Oberfläche ausliefern
+# Die Widgets gehören zur API, weil der Entwicklermodus sie über die API anlegt und speichert.
+# Die Oberfläche ist ein eigener Teil (oberflaeche/ → frontend/). Für den Start mit einem Befehl
+# liefert die API sie mit aus; mit PV_OBERFLAECHE=0 läuft die API ganz ohne sie
+# (z. B. wenn ein eigener Webserver die Oberfläche ausliefert, siehe docker-compose.yml).
 
 app.mount("/widgets", StaticFiles(directory=WIDGET_ORDNER), name="widgets")
-app.mount("/static", StaticFiles(directory=BASIS / "frontend"), name="static")
 
+OBERFLAECHE = os.environ.get("PV_OBERFLAECHE", str(BASIS / "frontend"))
+if OBERFLAECHE != "0" and (Path(OBERFLAECHE) / "index.html").is_file():
+    app.mount("/static", StaticFiles(directory=OBERFLAECHE), name="static")
 
-@app.get("/", include_in_schema=False)
-def startseite():
-    return FileResponse(BASIS / "frontend" / "index.html")
+    @app.get("/", include_in_schema=False)
+    def startseite():
+        return FileResponse(Path(OBERFLAECHE) / "index.html")

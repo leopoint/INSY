@@ -9,6 +9,9 @@ Ablauf:
      - Energien je Intervall aus der Differenz der Zählerstände
      - Statuswechsel und Verbindungsabbrüche in `ereignis`
 
+Eigenständiger Teil: läuft ohne API und ohne Oberfläche. Er kennt nur den Wechselrichter
+und die Funktionen in db.py, kein SQL.
+
 Start:  python backend/sammler.py          (Adresse über PV_URL, Standard http://localhost:8080)
 """
 
@@ -17,15 +20,12 @@ import time
 from datetime import date, datetime, timedelta
 
 import requests
-from psycopg.types.json import Jsonb
-
 import db
 
 PV_URL = os.environ.get("PV_URL", "http://localhost:8080").rstrip("/")
 INTERVALL_S = int(os.environ.get("PV_INTERVALL", "10"))
 NACHLADEN_TAGE = int(os.environ.get("PV_NACHLADEN_TAGE", "14"))
 ROH_AUFHEBEN_TAGE = 7
-ANLAGE = 1
 
 ZUSTAND_TEXT = {
     "Running": "läuft",
@@ -53,19 +53,9 @@ def solar_api(pfad: str, **params) -> dict:
     return antwort.json()
 
 
-def ereignis_eintragen(con, code: int, meldung: str) -> None:
-    con.execute(
-        "INSERT INTO ereignis (anlage_id, zeit, statuscode, meldung) VALUES (%s, %s, %s, %s)",
-        (ANLAGE, jetzt(), code, meldung),
-    )
+def ereignis(code: int, meldung: str) -> None:
+    db.ereignis_eintragen(jetzt(), code, meldung)
     print(f"[{jetzt():%H:%M:%S}] Ereignis: {meldung}")
-
-
-def letzter_zustand(con) -> str | None:
-    zeile = con.execute(
-        "SELECT meldung FROM ereignis WHERE anlage_id = %s ORDER BY id DESC LIMIT 1", (ANLAGE,)
-    ).fetchone()
-    return zeile["meldung"] if zeile else None
 
 
 def anlage_beschreiben() -> None:
@@ -75,11 +65,7 @@ def anlage_beschreiben() -> None:
     except Exception as fehler:  # Wechselrichter beim Start nicht erreichbar: später erneut
         print("Anlage noch nicht erreichbar:", fehler)
         return
-    with db.verbinden() as con:
-        con.execute(
-            "UPDATE anlage SET modell = %s, leistung_kwp = %s WHERE id = %s",
-            (info.get("CustomName"), (info.get("PVPower") or 0) / 1000, ANLAGE),
-        )
+    db.anlage_beschreiben(info.get("CustomName"), (info.get("PVPower") or 0) / 1000)
 
 
 def nachladen(tage: int = NACHLADEN_TAGE) -> None:
@@ -116,14 +102,8 @@ def nachladen(tage: int = NACHLADEN_TAGE) -> None:
         if zeit >= aktuell:      # laufendes Intervall füllt der Live-Teil
             continue
         pv, bezug, einsp = (w.get(k, 0.0) for k in kanaele)
-        zeilen.append((ANLAGE, zeit, pv * 12, (pv - einsp + bezug) * 12, (bezug - einsp) * 12, pv, bezug, einsp))
-    with db.verbinden() as con:
-        con.cursor().executemany(
-            "INSERT INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, "
-            "e_pv_wh, e_bezug_wh, e_einspeisung_wh) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT DO NOTHING",
-            zeilen,
-        )
+        zeilen.append((zeit, pv * 12, (pv - einsp + bezug) * 12, (bezug - einsp) * 12, pv, bezug, einsp))
+    db.messwerte_nachtragen(zeilen)
     print(f"Nachgeladen: {len(zeilen)} Intervalle ({von} bis {bis})")
 
 
@@ -143,9 +123,8 @@ class Sammler:
             info = solar_api("GetInverterInfo.cgi")
             zaehler = solar_api("GetMeterRealtimeData.cgi", Scope="System")
         except Exception as fehler:
-            with db.verbinden() as con:
-                if self.erreichbar:
-                    ereignis_eintragen(con, -1, "Wechselrichter nicht erreichbar")
+            if self.erreichbar:
+                ereignis(-1, "Wechselrichter nicht erreichbar")
             self.erreichbar = False
             print(f"[{t:%H:%M:%S}] Abfrage fehlgeschlagen: {fehler}")
             return
@@ -155,53 +134,35 @@ class Sammler:
         wr_info = next(iter(info["Body"]["Data"].values()), {})
         meter = next(iter(zaehler["Body"]["Data"].values()), {})
 
-        with db.verbinden() as con:
-            for endpunkt, inhalt in (("GetPowerFlowRealtimeData.fcgi", fluss), ("GetInverterInfo.cgi", info)):
-                con.execute(
-                    "INSERT INTO rohantwort (anlage_id, zeit, endpunkt, json) VALUES (%s, %s, %s, %s)",
-                    (ANLAGE, t, endpunkt, Jsonb(inhalt)),
-                )
+        for endpunkt, inhalt in (("GetPowerFlowRealtimeData.fcgi", fluss), ("GetInverterInfo.cgi", info)):
+            db.rohantwort_speichern(t, endpunkt, inhalt)
 
-            # Status: nur Änderungen werden als Ereignis gespeichert
-            zustand = ZUSTAND_TEXT.get(wr_info.get("InverterState"), wr_info.get("InverterState", "unbekannt"))
-            if wr_info.get("ErrorCode"):
-                zustand = f"Fehler {wr_info['ErrorCode']}"
-            if not self.erreichbar:
-                ereignis_eintragen(con, 0, "Wechselrichter wieder erreichbar")
-                self.erreichbar = True
-            if letzter_zustand(con) != zustand:
-                ereignis_eintragen(con, wr_info.get("StatusCode", 0), zustand)
+        # Status: nur Änderungen werden als Ereignis gespeichert
+        zustand = ZUSTAND_TEXT.get(wr_info.get("InverterState"), wr_info.get("InverterState", "unbekannt"))
+        if wr_info.get("ErrorCode"):
+            zustand = f"Fehler {wr_info['ErrorCode']}"
+        if not self.erreichbar:
+            ereignis(0, "Wechselrichter wieder erreichbar")
+            self.erreichbar = True
+        if db.letzter_zustand() != zustand:
+            ereignis(wr_info.get("StatusCode", 0), zustand)
 
-            # Leistungen ins laufende 5-Minuten-Intervall schreiben (letzter Wert gewinnt)
-            jetzt_intervall = intervall(t)
-            con.execute(
-                "INSERT INTO messwert (anlage_id, zeit, p_pv_w, p_last_w, p_netz_w, p_akku_w, soc_prozent) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (anlage_id, zeit) DO UPDATE SET "
-                "p_pv_w = excluded.p_pv_w, p_last_w = excluded.p_last_w, p_netz_w = excluded.p_netz_w, "
-                "p_akku_w = excluded.p_akku_w, soc_prozent = excluded.soc_prozent",
-                (ANLAGE, jetzt_intervall, site.get("P_PV") or 0, -(site.get("P_Load") or 0),
-                 site.get("P_Grid") or 0, site.get("P_Akku") or 0, wr.get("SOC")),
-            )
+        # Leistungen ins laufende 5-Minuten-Intervall schreiben (letzter Wert gewinnt)
+        jetzt_intervall = intervall(t)
+        db.leistung_speichern(jetzt_intervall, site.get("P_PV") or 0, -(site.get("P_Load") or 0),
+                              site.get("P_Grid") or 0, site.get("P_Akku") or 0, wr.get("SOC"))
 
-            # Energien: Zählerstand jetzt minus Zählerstand am Intervallanfang
-            stand = (site.get("E_Total") or 0, meter.get("EnergyReal_WAC_Plus_Absolute") or 0,
-                     meter.get("EnergyReal_WAC_Minus_Absolute") or 0)
-            if self.intervall_start != jetzt_intervall:
-                if self.intervall_start and self.zaehler_start:
-                    diff = [max(0.0, a - b) for a, b in zip(stand, self.zaehler_start)]
-                    con.execute(
-                        "UPDATE messwert SET e_pv_wh = %s, e_bezug_wh = %s, e_einspeisung_wh = %s "
-                        "WHERE anlage_id = %s AND zeit = %s",
-                        (*diff, ANLAGE, self.intervall_start),
-                    )
-                self.intervall_start, self.zaehler_start = jetzt_intervall, stand
+        # Energien: Zählerstand jetzt minus Zählerstand am Intervallanfang
+        stand = (site.get("E_Total") or 0, meter.get("EnergyReal_WAC_Plus_Absolute") or 0,
+                 meter.get("EnergyReal_WAC_Minus_Absolute") or 0)
+        if self.intervall_start != jetzt_intervall:
+            if self.intervall_start and self.zaehler_start:
+                diff = [max(0.0, a - b) for a, b in zip(stand, self.zaehler_start)]
+                db.energie_speichern(self.intervall_start, *diff)
+            self.intervall_start, self.zaehler_start = jetzt_intervall, stand
 
-            # Alte Rohdaten aufräumen
-            con.execute(
-                "DELETE FROM rohantwort WHERE zeit < %s",
-                (t - timedelta(days=ROH_AUFHEBEN_TAGE),),
-            )
-
+        # Alte Rohdaten aufräumen
+        db.rohdaten_aufraeumen(t - timedelta(days=ROH_AUFHEBEN_TAGE))
 
 def main() -> None:
     db.anlegen(PV_URL)

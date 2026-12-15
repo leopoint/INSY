@@ -1,5 +1,16 @@
-# Start mit einem Befehl:  docker compose up
-# Danach: http://localhost:8000
+# Vier eigenständige Teile, jeder in seinem eigenen Container:
+#
+#   db           PostgreSQL-Datenbank            (Tabellen: datenbank/schema.sql)
+#   sammler      liest den Wechselrichter, schreibt in die Datenbank
+#   api          REST-API unter /api/v1, liest und schreibt die Datenbank, liefert die Widgets
+#   oberflaeche  Webserver für die fertige Oberfläche (frontend/), leitet /api weiter an die API
+#
+# Alles starten:                    docker compose up -d
+# Nur einen Teil neu bauen/starten: docker compose up -d --build api      (die anderen laufen weiter)
+# Danach im Browser:                http://localhost:8000   (API direkt: http://localhost:8001/docs)
+#
+# Die Teile reden nur über feste Schnittstellen miteinander: Oberfläche → API über HTTP (/api/v1),
+# Sammler und API → Datenbank nur über backend/db.py. Deshalb lässt sich jeder Teil austauschen.
 services:
   db:
     image: postgres:16
@@ -8,29 +19,55 @@ services:
       POSTGRES_PASSWORD: pv
       POSTGRES_DB: pv
     ports:
-      - "5432:5432"                 # auch für eigene Programme (z. B. pgAdmin) erreichbar
+      - "${PV_DB_PORT:-5432}:5432"  # auch für eigene Programme (z. B. pgAdmin) erreichbar
     volumes:
       - pgdaten:/var/lib/postgresql/data
+      - ./datenbank/schema.sql:/docker-entrypoint-initdb.d/1_schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pv"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pv"]
       interval: 3s
       retries: 20
 
-  pv-oberflaeche:
+  sammler:
     build: .
+    command: python backend/sammler.py
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "8000:8000"
     environment:
       PV_DATENBANK: postgresql://pv:pv@db:5432/pv
       # Adresse des Wechselrichters bzw. PV-Emulators (vom Container aus gesehen)
       PV_URL: ${PV_URL:-http://host.docker.internal:8080}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  api:
+    build: .
+    command: uvicorn api:app --app-dir backend --host 0.0.0.0 --port 8000
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PV_DATENBANK: postgresql://pv:pv@db:5432/pv
+      PV_URL: ${PV_URL:-http://host.docker.internal:8080}
+      PV_OBERFLAECHE: "0"           # die Oberfläche liefert ihr eigener Webserver aus
+    ports:
+      - "8001:8000"                 # API direkt, z. B. für eigene Skripte
     volumes:
-      - ./widgets:/app/widgets      # eigene Widgets ohne neuen Build
+      - ./widgets:/app/widgets      # eigene Widgets bleiben erhalten, auch ohne neuen Build
+    restart: unless-stopped
+
+  oberflaeche:
+    image: nginx:1.27-alpine
+    depends_on:
+      - api
+    ports:
+      - "8000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./oberflaeche/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
 
 volumes:
   pgdaten:

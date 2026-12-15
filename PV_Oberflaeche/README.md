@@ -8,13 +8,13 @@ Zielgruppe: junge Entwickler und Technikinteressierte, die ihre PV-Daten versteh
 
 ## Starten
 
-Am einfachsten mit Docker, ein Befehl startet Datenbank und App:
+Am einfachsten mit Docker. Ein Befehl startet alle vier Teile (Datenbank, Sammler, API, Oberfläche), jeden in seinem eigenen Container:
 
 ```bash
-docker compose up
+docker compose up -d
 ```
 
-Ohne Docker für die App (Datenbank trotzdem als Server): Python 3.12, ein laufender PostgreSQL-Server und ein erreichbarer Wechselrichter oder der PV-Emulator (Standard: `http://localhost:8080`).
+Ohne Docker für die App (Datenbank trotzdem als Server): Python 3.12, ein laufender PostgreSQL-Server und ein erreichbarer Wechselrichter oder der PV-Emulator (Standard: `http://localhost:8080`). `start.py` startet Sammler, API und Oberfläche zusammen in einem Prozess, praktisch zum Entwickeln:
 
 ```bash
 docker compose up -d db          # nur die Datenbank starten (oder eine eigene PostgreSQL-Installation)
@@ -30,26 +30,42 @@ Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 | --- | --- | --- |
 | `PV_URL` | `http://localhost:8080` | Wechselrichter bzw. PV-Emulator |
 | `PV_DATENBANK` | `postgresql://pv:pv@localhost:5432/pv` | PostgreSQL-Server, kann auch auf einem anderen Rechner laufen |
+| `PV_OBERFLAECHE` | `frontend/` | `0` heißt: die API liefert keine Oberfläche aus (die kommt dann von einem eigenen Webserver) |
 | `PV_ENTWICKLER` | `1` | `0` schaltet das Speichern im Entwicklermodus ab (wenn das Dashboard aus dem Internet erreichbar ist) |
 
-## Aufbau
+## Aufbau: vier unabhängige Teile
+
+Das Projekt besteht aus vier Teilen, die nur über feste Schnittstellen miteinander reden. Jeder Teil lässt sich deshalb einzeln ändern, neu starten oder austauschen, ohne die anderen anzufassen.
 
 ```
-Wechselrichter / PV-Emulator  ──GET alle 10 s──▶  Sammler (Python)  ──▶  PostgreSQL-Server
-                                                                              │
-Browser: Dashboard + Widgets (je ein iframe)  ◀──JSON──  API-Server (FastAPI) ◀┘
-Eigene Skripte (Python, Excel, …)             ◀──JSON/CSV──┘
+Wechselrichter / PV-Emulator
+        │  Solar API V1, alle 10 s
+        ▼
+   ① Sammler ──── db.py ────▶ ② Datenbank (PostgreSQL) ◀──── db.py ──── ③ API (FastAPI)
+                               Tabellen: datenbank/schema.sql              │  HTTP /api/v1 (JSON, CSV)
+                                                                           ▼
+                                    ④ Oberfläche (Svelte, Widgets)   Eigene Skripte, Excel, …
 ```
 
-| Ordner / Datei | Inhalt |
+| Teil | Ordner | Schnittstelle nach außen | Container |
+| --- | --- | --- | --- |
+| ① Sammler | `backend/sammler.py` | schreibt nur über die Funktionen in `backend/db.py` | `sammler` |
+| ② Datenbank | `datenbank/schema.sql` | 7 Tabellen (siehe ER-Diagramm), nur `db.py` enthält SQL | `db` |
+| ③ API | `backend/api.py` | REST unter `/api/v1/…`, Doku unter `/docs`, liefert auch die Widget-Dateien | `api` (Port 8001) |
+| ④ Oberfläche | `oberflaeche/` (Quelle), `frontend/` (fertig gebaut), `widgets/` | ruft nur die API über HTTP auf, kennt die Datenbank nicht | `oberflaeche` (Port 8000) |
+
+Was das in der Praxis heißt:
+
+- **Oberfläche ändern:** Nur `oberflaeche/` bearbeiten und neu bauen. Datenbank, Sammler und API laufen weiter. Man könnte die Oberfläche auch komplett durch eine andere ersetzen (z. B. eine Handy-App), solange sie `/api/v1` benutzt.
+- **Datenbank ändern oder umziehen:** Tabellen stehen in `datenbank/schema.sql`, alle Abfragen in `backend/db.py`. Sammler und API merken davon nichts, solange die Funktionen in `db.py` gleich heißen. Die Adresse kommt aus `PV_DATENBANK`, die Datenbank kann also auf einem eigenen Server liegen.
+- **Anderen Wechselrichter anbinden:** Nur `sammler.py` ändern. API und Oberfläche bleiben gleich.
+- **Einen Teil neu starten:** `docker compose up -d --build api` (oder `sammler`, `oberflaeche`). Die anderen Container laufen weiter.
+
+| Weitere Dateien | Inhalt |
 | --- | --- |
-| `backend/sammler.py` | Fragt die Solar API ab, speichert 5-Minuten-Werte, lädt beim Start die letzten 14 Tage aus dem Archiv nach |
-| `backend/db.py` | Verbindung zu PostgreSQL, legt die 7 Tabellen an (siehe ER-Diagramm) |
-| `backend/api.py` | REST-API unter `/api/v1/…`, liefert Oberfläche und Widgets aus |
-| `oberflaeche/` | Quellcode der Oberfläche in Svelte: Kopfzeile, Raster, Startfenster, Bearbeitungs- und Entwicklermodus |
-| `frontend/` | Fertig gebaute Oberfläche (aus `oberflaeche/`), die FastAPI ausliefert. Zum Starten braucht man kein Node.js |
-| `widgets/` | Die 8 mitgelieferten Widgets, `pv-widget.js` als Hilfsbibliothek und `_vorlage/` für eigene Widgets |
-| `start.py` | Startet Sammler und API-Server zusammen |
+| `oberflaeche/nginx.conf` | Webserver der Oberfläche, leitet `/api/` und `/widgets/` an die API weiter |
+| `widgets/` | Die mitgelieferten Widgets, `pv-widget.js` als Hilfsbibliothek, `_vorlage/` für eigene Widgets, `_bibliothek/` für Chart.js |
+| `start.py` | Startet Sammler, API und Oberfläche in einem Prozess (ohne Docker, zum Entwickeln) |
 
 ## API (Auszug)
 
@@ -115,4 +131,4 @@ Im Startfenster (später über **Farben**) gibt es drei fertige Farbschemas: Him
 
 ## Verwendete Bibliotheken
 
-FastAPI, Uvicorn, Requests, psycopg (Python), PostgreSQL 16. Oberfläche: Svelte 5 mit Vite 6, Code-Editor [CodeMirror 6](https://codemirror.net/). In Widgets: [Chart.js](https://www.chartjs.org/) 4.4.1 (liegt in `frontend/vendor/`, damit alles auch ohne Internet läuft). Alle MIT-Lizenz.
+FastAPI, Uvicorn, Requests, psycopg (Python), PostgreSQL 16. Oberfläche: Svelte 5 mit Vite 6, Code-Editor [CodeMirror 6](https://codemirror.net/). In Widgets: [Chart.js](https://www.chartjs.org/) 4.4.1 (liegt in `widgets/_bibliothek/`, damit alles auch ohne Internet läuft). Alle MIT-Lizenz.
