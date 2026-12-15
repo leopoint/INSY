@@ -5,29 +5,29 @@
   <title>Gespartes Geld</title>
   <script src="/widgets/pv-widget.js"></script>
   <style>
-    body { display:flex; flex-direction:column; justify-content:center; }
+    body { display:flex; flex-direction:column; justify-content:center; gap:10px; }
     .gross { color:var(--einspeisung); }
-    dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:16px 0 10px; }
-    dt { color:var(--text2); }
-    dd { margin:0; text-align:right; }
+    .reihe { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; color:var(--text2); }
+    .reihe b { color:var(--text); }
   </style>
 </head>
 <body>
-  <div class="zahl gross" id="heute">–</div>
-  <div class="klein">heute gespart</div>
-  <dl>
-    <dt>dieser Monat</dt><dd class="zahl" id="monat">–</dd>
-    <dt>dieses Jahr</dt><dd class="zahl" id="jahr">–</dd>
-    <dt>seit Aufzeichnung</dt><dd class="zahl" id="gesamt">–</dd>
-  </dl>
+  <div><span class="zahl gross" id="heute">–</span> <span class="klein">heute</span></div>
+  <div class="reihe">
+    <span>Monat <b id="monat">–</b></span>
+    <span>Jahr <b id="jahr">–</b></span>
+    <span>Gesamt <b id="gesamt">–</b></span>
+  </div>
   <div class="klein" id="preise">&nbsp;</div>
   <script>
     // Ersparnis = Eigenverbrauch × Strompreis + Einspeisung × Einspeisetarif (Preise aus dem Startfenster)
+    const rund = (e) => `${Math.round(e).toLocaleString("de-AT")} €`;
     PV.alle(60, async () => {
       const e = await PV.api("/ersparnis");
-      for (const id of ["heute", "monat", "jahr", "gesamt"]) document.getElementById(id).textContent = PV.euro(e[id]);
+      document.getElementById("heute").textContent = PV.euro(e.heute);
+      for (const id of ["monat", "jahr", "gesamt"]) document.getElementById(id).textContent = rund(e[id]);
       document.getElementById("preise").textContent =
-        `bei ${PV.zahl(e.strompreis_eur_kwh, 2)} €/kWh Strompreis, ${PV.zahl(e.einspeisetarif_eur_kwh, 2)} €/kWh Einspeisung`;
+        `bei ${PV.zahl(e.strompreis_eur_kwh, 2)} €/kWh Strompreis und ${PV.zahl(e.einspeisetarif_eur_kwh, 2)} €/kWh Einspeisung`;
     });
   </script>
 </body>

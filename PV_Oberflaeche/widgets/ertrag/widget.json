@@ -4,9 +4,9 @@
   "version": "1.0",
   "mitgeliefert": true,
   "breite": 5,
-  "hoehe": 2,
-  "x": 0,
-  "y": 5,
+  "hoehe": 3,
+  "x": 7,
+  "y": 6,
   "min_breite": 4,
   "min_hoehe": 2
 }

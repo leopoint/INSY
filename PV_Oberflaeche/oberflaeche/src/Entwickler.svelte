@@ -7,7 +7,6 @@
 <script>
   import { onMount } from "svelte";
   import { api } from "./lib/api.js";
-  import { EINSTELLBAR } from "./lib/farben.js";
   import Editor from "./Editor.svelte";
 
   let { widgets, aktiv, aktiviert = true, onwidgetsneu, onhinzufuegen } = $props();
@@ -206,7 +205,7 @@
 
     <h3>Farben</h3>
     <div class="farbchips">
-      {#each Object.keys(EINSTELLBAR).slice(2) as f}
+      {#each ["pv", "einspeisung", "netzbezug", "batterie", "haus", "text", "text2"] as f}
         <button onclick={() => editor?.einfuegen(`var(--${f})`)}><i style:background="var(--{f})"></i>--{f}</button>
       {/each}
     </div>

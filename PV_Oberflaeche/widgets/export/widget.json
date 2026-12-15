@@ -3,10 +3,10 @@
   "beschreibung": "Messwerte eines Zeitraums als CSV oder JSON herunterladen.",
   "version": "1.0",
   "mitgeliefert": true,
-  "breite": 3,
+  "breite": 4,
   "hoehe": 2,
-  "x": 9,
-  "y": 5,
+  "x": 8,
+  "y": 9,
   "min_breite": 3,
   "min_hoehe": 2
 }

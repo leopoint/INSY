@@ -90,7 +90,7 @@
     try {
       const s = await api("/status");
       status = s.erreichbar
-        ? { klasse: "ok", text: `live · vor ${s.sekunden_seit_kontakt} s` }
+        ? { klasse: "ok", text: `Wechselrichter ${s.zustand} · vor ${s.sekunden_seit_kontakt} s` }
         : { klasse: "weg", text: s.sekunden_seit_kontakt == null ? "noch keine Daten" : `keine Verbindung seit ${Math.round(s.sekunden_seit_kontakt / 60)} min` };
     } catch {
       status = { klasse: "weg", text: "Server nicht erreichbar" };
@@ -124,14 +124,11 @@
 
 <div class="app" class:modus-bearbeiten={modus === "bearbeiten"}>
   <header class="kopfzeile">
-    <div class="marke">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="var(--pv)"/><g stroke="var(--pv)" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g></svg>
-      <div>
-        <div class="titel">{anlage.name ?? "PV-Oberfläche"}</div>
-        <div class="unter">{[anlage.modell, anlage.leistung_kwp ? `${String(anlage.leistung_kwp).replace(".", ",")} kWp` : ""].filter(Boolean).join(" · ")}&nbsp;</div>
-      </div>
+    <div class="marke" title="sonnenstand – dein PV-Dashboard">sonnen<span>stand</span></div>
+    <div class="pille live {status.klasse}"><span class="punkt"></span>{status.text}</div>
+    <div class="pille anlage">
+      {[anlage.name, anlage.modell, anlage.leistung_kwp ? `${String(anlage.leistung_kwp).replace(".", ",")} kWp` : ""].filter(Boolean).join(" · ")}
     </div>
-    <div class="live {status.klasse}"><span class="punkt"></span>{status.text}</div>
 
     {#if modus === "bearbeiten"}
       <nav class="werkzeug">

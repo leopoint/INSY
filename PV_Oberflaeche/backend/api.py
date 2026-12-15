@@ -204,6 +204,7 @@ def widgets():
             "mitgeliefert": bool(meta.get("mitgeliefert", False)),
             "breite": meta.get("breite", 3),
             "hoehe": meta.get("hoehe", 2),
+            "rahmenlos": bool(meta.get("rahmenlos", False)),   # ohne Kachel, direkt auf dem Himmel
             "min_breite": meta.get("min_breite", 2),
             "min_hoehe": meta.get("min_hoehe", 2),
             "x": meta.get("x"),          # Standardplatz beim ersten Start (optional)

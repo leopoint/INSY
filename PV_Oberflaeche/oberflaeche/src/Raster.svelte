@@ -14,7 +14,7 @@
 
   let { reihen = $bindable(), widgets, bearbeiten = false, belegung = $bindable() } = $props();
 
-  const LUECKE = 12;
+  const LUECKE = 14;
   const MIN_ZEILE = 48;    // kleiner wird eine Zeile nie, sonst wird es unlesbar
   const MAX_ZEILE = 150;   // bei wenigen Kacheln nicht riesig aufblasen
   const HANDY_ZEILE = 92;
@@ -166,10 +166,10 @@
       {@const p = plaetze.nachId.get(id)}
       {@const m = meta(id)}
       {@const gezogen = zug?.art === "schieben" && zug.id === id}
-      <div class="kachel" class:gezogen class:aktiv={zug && zug.id === id}
+      <div class="kachel" class:gezogen class:rahmenlos={m.rahmenlos} class:aktiv={zug && zug.id === id}
            style:width="{p.b}px" style:height="{p.h}px"
            style:transform="translate({gezogen ? zug.links + zug.dx : p.links}px, {gezogen ? zug.oben + zug.dy : p.oben}px)">
-        <div class="kachel-kopf"><span>{m.name}</span></div>
+        {#if !m.rahmenlos}<div class="kachel-kopf"><span>{m.name}</span></div>{/if}
         <iframe src="/widgets/{id}/index.html" title={m.name}
                 sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe>
         {#if bearbeiten}

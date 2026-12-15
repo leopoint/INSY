@@ -8,7 +8,6 @@
   <style>
     body { display:flex; flex-direction:column; gap:6px; }
     .leiste { display:flex; gap:4px; align-items:center; }
-    .leiste button.an { border-color:var(--pv); color:var(--pv); }
     #summe { margin-left:auto; }
     .flaeche { position:relative; flex:1; min-height:0; }
   </style>
@@ -25,30 +24,43 @@
     // Erzeugte kWh je Periode; die aktuelle Periode ist kräftig, ältere blasser
     let periode = "tag";
     const ANZAHL = { tag: 14, monat: 12, jahr: 10 };
+    Chart.defaults.font.family = PV.schrift;
+    Chart.defaults.font.size = 12;
     const diagramm = new Chart(document.getElementById("diagramm"), {
       type: "bar",
-      data: { labels: [], datasets: [{ data: [], borderRadius: 4, maxBarThickness: 28 }] },
+      data: { labels: [], datasets: [{ data: [], borderRadius: 9, borderSkipped: false, maxBarThickness: 34 }] },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false },
           tooltip: { callbacks: { label: (c) => `${PV.zahl(c.parsed.y, 1)} kWh` } } },
-        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true } },
-                  y: { beginAtZero: true, ticks: { maxTicksLimit: 4, callback: (v) => `${v} kWh` } } },
+        layout: { padding: { top: 18 } },
+        scales: { x: { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkip: true } },
+                  y: { display: false, beginAtZero: true } },
       },
+      // Wert über dem letzten (aktuellen) Balken
+      plugins: [{ id: "wert", afterDatasetsDraw(c) {
+        const balken = c.getDatasetMeta(0).data.at(-1), wert = c.data.datasets[0].data.at(-1);
+        if (!balken || wert == null) return;
+        c.ctx.save();
+        c.ctx.font = `800 13px ${PV.schrift}`; c.ctx.fillStyle = PV.farbe("text"); c.ctx.textAlign = "center";
+        c.ctx.fillText(PV.zahl(wert, wert < 10 ? 1 : 0), balken.x, balken.y - 6);
+        c.ctx.restore();
+      } }],
     });
     let daten = [];
 
     function zeichnen() {
       const pv = PV.farbe("pv");
-      diagramm.data.labels = daten.map((d) => periode === "tag" ? `${d.periode.slice(8)}.${d.periode.slice(5, 7)}.`
+      const WOCHENTAG = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+      diagramm.data.labels = daten.map((d) => periode === "tag" ? WOCHENTAG[new Date(d.periode + "T12:00").getDay()]
                                          : periode === "monat" ? `${d.periode.slice(5)}/${d.periode.slice(2, 4)}` : d.periode);
       diagramm.data.datasets[0].data = daten.map((d) => d.erzeugt_kwh);
-      diagramm.data.datasets[0].backgroundColor = daten.map((_, i) => i === daten.length - 1 ? pv : pv + "80");
-      for (const achse of Object.values(diagramm.options.scales)) {
-        achse.ticks.color = PV.farbe("text2"); achse.grid.color = PV.farbe("rand"); achse.border = { color: PV.farbe("rand") };
-      }
+      const text = PV.farbe("text");
+      diagramm.data.datasets[0].backgroundColor = daten.map((_, i) => i === daten.length - 1 ? pv : PV.alpha(text, 0.13));
+      diagramm.data.datasets[0].hoverBackgroundColor = daten.map((_, i) => i === daten.length - 1 ? pv : PV.alpha(text, 0.25));
+      diagramm.options.scales.x.ticks.color = PV.farbe("text2");
       const summe = daten.reduce((s, d) => s + d.erzeugt_kwh, 0);
-      document.getElementById("summe").textContent = `${PV.zahl(summe, 0)} kWh gesamt`;
+      document.getElementById("summe").textContent = `${PV.zahl(summe, 0)} kWh zusammen`;
       diagramm.update();
     }
     PV.beiFarben(zeichnen);

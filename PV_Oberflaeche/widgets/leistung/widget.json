@@ -1,12 +1,12 @@
 {
-  "name": "Aktuelle Leistung",
-  "beschreibung": "Was die Module gerade liefern, dazu die Spitze des Tages.",
+  "name": "Heute erzeugt",
+  "beschreibung": "Strom vom Dach seit Mitternacht und die Spitze des Tages.",
   "version": "1.0",
   "mitgeliefert": true,
-  "breite": 3,
+  "breite": 4,
   "hoehe": 2,
-  "x": 0,
-  "y": 0,
+  "x": 4,
+  "y": 9,
   "min_breite": 2,
   "min_hoehe": 2
 }

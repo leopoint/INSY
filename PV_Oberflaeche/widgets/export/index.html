@@ -9,17 +9,23 @@
     label { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--text2); }
     input { padding:3px 8px; }
     .knoepfe { display:flex; gap:6px; }
-    a.knopf { text-decoration:none; color:var(--text); border:1px solid var(--rand); border-radius:999px; padding:4px 14px; }
-    a.knopf:hover { border-color:var(--text2); }
+    a.knopf { text-decoration:none; font-weight:600; color:var(--kachel); background:var(--text); border-radius:999px; padding:6px 16px; }
+    a.knopf + a.knopf { color:var(--text); background:transparent; border:1px solid var(--rand); }
+    a.knopf:hover { opacity:.85; }
     a.doku { color:var(--text2); font-size:11.5px; }
+    .zeitraum { display:flex; flex-direction:column; gap:6px; }
+    @media (min-width: 330px) { .zeitraum { flex-direction:row; } .zeitraum label { flex:1; } }
+    @media (max-height: 150px) { a.doku { display:none; } }
   </style>
 </head>
 <body>
-  <label>von <input type="date" id="von"></label>
-  <label>bis <input type="date" id="bis"></label>
+  <div class="zeitraum">
+    <label>von <input type="date" id="von"></label>
+    <label>bis <input type="date" id="bis"></label>
+  </div>
   <div class="knoepfe">
-    <a class="knopf" id="csv">CSV</a>
-    <a class="knopf" id="json">JSON</a>
+    <a class="knopf" id="csv">CSV ↓</a>
+    <a class="knopf" id="json">JSON ↓</a>
   </div>
   <a class="doku" href="/docs" target="_blank" rel="noopener">API-Doku öffnen</a>
   <script>

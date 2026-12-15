@@ -1,10 +1,10 @@
-# PV-Oberfläche
+# sonnenstand – PV-Oberfläche
 
 Ein selbst gehostetes Dashboard für PV-Anlagen aus frei bearbeitbaren Widgets. Es liest den Wechselrichter über die **Fronius Solar API V1** aus, speichert alle Messwerte in einer **PostgreSQL**-Datenbank und gibt sie über eine offene REST-API wieder heraus.
 
 Zielgruppe: junge Entwickler und Technikinteressierte, die ihre PV-Daten verstehen und frei weiterverwenden wollen.
 
-![Dashboard im Farbschema Nacht](bilder/dashboard_nacht.png)
+![Dashboard im Design Himmel](bilder/dashboard_himmel.png)
 
 ## Starten
 
@@ -102,12 +102,16 @@ npm run dev      # http://localhost:5173 mit Sofort-Neuladen, Daten vom laufende
 npm run build    # baut nach ../frontend, das danach committet wird
 ```
 
-## Farben
+## Aussehen und Farben
 
-Im Startfenster gibt es drei fertige Farbschemas (Nacht, Tag, Kontrast für Farbschwäche). Zusätzlich lässt sich jede der sieben Farben einzeln wählen. Jede Energieart hat dabei überall dieselbe Farbe, auch in eigenen Widgets.
+Das Design heißt **Himmel**: Das Dashboard liegt auf einem Himmelsverlauf, die Kacheln sind halb durchsichtig wie Glas. Ganz oben zeigt das Widget **Sonnenbogen** die Sonne auf ihrem echten Tagesbogen (aus Datum und Standort berechnet, im Winter flacher als im Sommer), darunter die Erzeugung von heute und einen Satz in Klartext, z. B. „Die Sonne deckt gerade 20 % deines Verbrauchs“.
 
-![Farbschema Tag](bilder/dashboard_tag.png)
+Im Startfenster (später über **Farben**) gibt es drei fertige Farbschemas: Himmel, Nacht und Kontrast (für Farbschwäche). Zusätzlich lässt sich jede der acht Farben einzeln wählen. Jede Energieart hat dabei überall dieselbe Farbe, auch in eigenen Widgets.
+
+![Farbschema Nacht](bilder/dashboard_nacht.png)
 ![Startfenster](bilder/startfenster.png)
+![Bearbeitungsmodus](bilder/bearbeiten.png)
+![Entwicklermodus](bilder/entwickler.png)
 
 ## Verwendete Bibliotheken
 

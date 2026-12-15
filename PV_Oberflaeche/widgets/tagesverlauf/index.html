@@ -25,6 +25,8 @@
     // Leistungskurve eines Tages aus /messwerte, alle 60 s neu (heute wächst die Kurve mit)
     const tagFeld = document.getElementById("tag");
     tagFeld.value = PV.heute();
+    Chart.defaults.font.family = PV.schrift;
+    Chart.defaults.font.size = 12;
     const diagramm = new Chart(document.getElementById("diagramm"), {
       type: "line",
       data: { labels: [], datasets: [
@@ -46,10 +48,10 @@
     function farben() {
       const [pv, haus, text2, rand] = ["pv", "haus", "text2", "rand"].map(PV.farbe);
       const [a, b] = diagramm.data.datasets;
-      a.borderColor = pv; a.backgroundColor = pv + "2E";
+      a.borderColor = pv; a.backgroundColor = PV.alpha(pv, 0.22);
       b.borderColor = haus;
       for (const achse of Object.values(diagramm.options.scales)) {
-        achse.ticks.color = text2; achse.grid.color = rand; achse.border = { color: rand };
+        achse.ticks.color = text2; achse.grid.color = PV.alpha(PV.farbe("text"), 0.07); achse.border = { display: false };
       }
       document.getElementById("l-pv").style.background = pv;
       document.getElementById("l-haus").style.background = haus;

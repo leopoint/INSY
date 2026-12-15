@@ -3,10 +3,10 @@
   "beschreibung": "Erzeugung und Verbrauch eines Tages, Tag frei wählbar.",
   "version": "1.0",
   "mitgeliefert": true,
-  "breite": 8,
+  "breite": 7,
   "hoehe": 3,
   "x": 0,
-  "y": 2,
+  "y": 6,
   "min_breite": 4,
   "min_hoehe": 3
 }

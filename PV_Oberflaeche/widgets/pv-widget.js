@@ -14,26 +14,32 @@
   const PV = (window.PV = { farben: {} });
   const farbFunktionen = [];
 
-  // Grundaussehen jedes Widgets
+  // Grundaussehen jedes Widgets (Gestaltung "Himmel"). Der Hintergrund bleibt durchsichtig,
+  // die Glas-Kachel kommt vom Dashboard.
+  PV.schrift = '"Bricolage Grotesque", system-ui, sans-serif';
   const fonts = document.createElement("link");
   fonts.rel = "stylesheet";
-  fonts.href = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap";
+  fonts.href = "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap";
   document.head.append(fonts);
   const stil = document.createElement("style");
   stil.textContent = `
-    :root { --kachel:#181B21; --text:#E8EAED; --text2:#9AA3B2; --rand:#262A33;
-            --pv:#F5B83D; --einspeisung:#3DD68C; --netzbezug:#F26D6D; --batterie:#5AA9F5; --haus:#9AA3B2; }
-    html, body { margin:0; height:100%; background:var(--kachel); color:var(--text);
-                 font-family:Inter, system-ui, sans-serif; font-size:13px; overflow:hidden; }
-    body { box-sizing:border-box; padding:4px 16px 14px; }
-    .zahl { font-family:"JetBrains Mono", ui-monospace, monospace; font-weight:600; letter-spacing:-0.02em;
-            font-variant-numeric:tabular-nums; }
-    .gross { font-size:clamp(28px, 18vw, 44px); line-height:1.05; }
-    .klein { color:var(--text2); font-size:12px; }
-    button, input, select { font:inherit; color:var(--text); background:transparent;
-            border:1px solid var(--rand); border-radius:999px; padding:4px 12px; }
+    :root { --kachel:#FFFFFF; --text:#14213D; --text2:#5B6B82; --rand:#DDE5EE; --himmel:#8EC5F2; --hintergrund:#F4F1EC;
+            --pv:#F29A0E; --einspeisung:#1FA971; --netzbezug:#E5484D; --batterie:#3B82F6; --haus:#5B6675;
+            --schrift:${PV.schrift}; }
+    html, body { margin:0; height:100%; background:transparent; color:var(--text);
+                 font-family:var(--schrift); font-size:13.5px; overflow:hidden; }
+    body { box-sizing:border-box; padding:6px 18px 16px; }
+    .zahl { font-weight:800; letter-spacing:-0.035em; font-variant-numeric:tabular-nums; }
+    .gross { font-size:clamp(30px, min(16vw, 30vh), 52px); line-height:1; }
+    .einheit { font-size:.42em; font-weight:600; color:var(--text2); letter-spacing:0; margin-left:.15em; }
+    .klein { color:var(--text2); font-size:12.5px; }
+    b, strong { font-weight:700; }
+    button, input, select { font:600 12.5px var(--schrift); color:var(--text);
+            background:color-mix(in srgb, var(--kachel) 70%, transparent); border:1px solid var(--rand);
+            border-radius:999px; padding:5px 12px; }
     button:hover { border-color:var(--text2); cursor:pointer; }
-    .pv-fehler { position:fixed; inset:auto 8px 8px 8px; padding:6px 10px; border-radius:8px;
+    button.an { background:var(--text); border-color:var(--text); color:var(--kachel); }
+    .pv-fehler { position:fixed; inset:auto 8px 8px 8px; padding:6px 10px; border-radius:10px;
             background:color-mix(in srgb, var(--netzbezug) 18%, transparent); color:var(--text); font-size:11px; }
   `;
   document.head.append(stil);
@@ -45,6 +51,10 @@
     for (const [name, wert] of Object.entries(PV.farben)) {
       document.documentElement.style.setProperty(`--${name}`, wert);
     }
+    // Gleiches Farbschema wie das Dashboard, sonst malt der Browser das iframe undurchsichtig
+    const hex = PV.farben.kachel || "#ffffff";
+    const hell = [1, 3, 5].reduce((s, i, j) => s + [0.2126, 0.7152, 0.0722][j] * parseInt(hex.slice(i, i + 2), 16) / 255, 0);
+    document.documentElement.style.colorScheme = hell > 0.5 ? "light" : "dark";
     farbFunktionen.forEach((f) => f(PV.farben));
   });
   parent.postMessage({ typ: "pv-bereit" }, "*");
@@ -119,5 +129,8 @@
     Number(wert ?? 0).toLocaleString("de-AT", { minimumFractionDigits: stellen, maximumFractionDigits: stellen });
   PV.kw = (watt, stellen = 1) => `${PV.zahl(Math.abs(watt) / 1000, stellen)} kW`;
   PV.euro = (wert) => `${PV.zahl(wert, 2)} €`;
+  PV.uhrzeit = (d = new Date()) => d.toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" });
+  /** Hex-Farbe mit Deckkraft 0–1, z. B. PV.alpha(PV.farbe("pv"), 0.3) */
+  PV.alpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, "0");
   PV.heute = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 })();

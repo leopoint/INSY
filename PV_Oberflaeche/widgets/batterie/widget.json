@@ -3,10 +3,10 @@
   "beschreibung": "Ladestand und ob gerade geladen oder entladen wird.",
   "version": "1.0",
   "mitgeliefert": true,
-  "breite": 4,
-  "hoehe": 2,
+  "breite": 3,
+  "hoehe": 3,
   "x": 5,
-  "y": 5,
-  "min_breite": 3,
+  "y": 3,
+  "min_breite": 2,
   "min_hoehe": 2
 }

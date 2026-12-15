@@ -12,7 +12,7 @@
   // Startwerte einmal übernehmen, danach ändert nur das Formular sie
   const start = untrack(() => ({ ...einstellungen, widgets, aktiv, ersterStart }));
   let auswahl = $state(start.widgets.filter((w) => (start.ersterStart ? w.mitgeliefert : start.aktiv.includes(w.id))).map((w) => w.id));
-  let schema = $state(start.farbschema || "nacht");
+  let schema = $state(SCHEMAS[start.farbschema] ? start.farbschema : "himmel");
   let eigene = $state((() => { try { return JSON.parse(start.farben || "{}"); } catch { return {}; } })());
   let strompreis = $state(start.strompreis_eur_kwh);
   let tarif = $state(start.einspeisetarif_eur_kwh);
@@ -54,7 +54,7 @@
     <section>
       <h2><span>1</span> Widgets</h2>
       <div class="karten">
-        {#each widgets as w (w.id)}
+        {#each [...widgets].sort((a, b) => (a.y ?? 99) - (b.y ?? 99) || (a.x ?? 0) - (b.x ?? 0)) as w (w.id)}
           <label class="karte" class:an={auswahl.includes(w.id)}>
             <input type="checkbox" value={w.id} bind:group={auswahl}>
             <div class="vorschau"><iframe src="/widgets/{w.id}/index.html" title={w.name} sandbox="allow-scripts" tabindex="-1"></iframe></div>
@@ -69,7 +69,7 @@
       <div class="schemas">
         {#each Object.entries(SCHEMAS) as [id, s]}
           <button type="button" class="schema" class:an={id === schema && !Object.keys(eigene).length}
-                  style:background={s.kachel} style:color={s.text} onclick={() => schemaWaehlen(id)}>
+                  style:background="linear-gradient(160deg, {s.himmel}, {s.hintergrund})" style:color={s.text} onclick={() => schemaWaehlen(id)}>
             <span class="muster">
               {#each ["pv", "einspeisung", "netzbezug", "batterie"] as f}<i style:background={s[f]}></i>{/each}
             </span>{s.name}

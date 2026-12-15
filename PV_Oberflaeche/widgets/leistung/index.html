@@ -2,24 +2,23 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <title>Aktuelle Leistung</title>
+  <title>Heute erzeugt</title>
   <script src="/widgets/pv-widget.js"></script>
   <style>
-    body { display:flex; flex-direction:column; justify-content:center; gap:4px; }
-    .gross { color:var(--pv); }
+    body { display:flex; flex-direction:column; justify-content:center; gap:8px; }
   </style>
 </head>
 <body>
   <div class="zahl gross" id="wert">–</div>
-  <div class="klein">PV-Erzeugung jetzt</div>
   <div class="klein" id="spitze">&nbsp;</div>
   <script>
-    // Live-Leistung alle 10 s, Tagesspitze aus den gespeicherten 5-Minuten-Werten
-    PV.alle(10, async () => {
+    // Energie seit Mitternacht (Zähler des Wechselrichters) und Tagesspitze aus den 5-Minuten-Werten
+    PV.alle(30, async () => {
       const [live, heute] = await Promise.all([PV.api("/live"), PV.api("/messwerte")]);
-      document.getElementById("wert").textContent = PV.kw(live.pv_w);
-      const spitze = Math.max(0, ...heute.map((m) => m.p_pv_w || 0));
-      document.getElementById("spitze").textContent = `Spitze heute ${PV.kw(spitze)}`;
+      document.getElementById("wert").innerHTML = `${PV.zahl(live.tag_wh / 1000, 1)}<span class="einheit">kWh</span>`;
+      const spitze = heute.reduce((s, m) => (m.p_pv_w || 0) > s.p ? { p: m.p_pv_w, zeit: m.zeit.slice(11, 16) } : s, { p: 0 });
+      document.getElementById("spitze").innerHTML = spitze.p > 0
+        ? `Spitze <b>${PV.kw(spitze.p)}</b> um ${spitze.zeit}` : "Heute noch kein Strom vom Dach";
     });
   </script>
 </body>

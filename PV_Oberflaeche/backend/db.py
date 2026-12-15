@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS einstellung (
 STANDARD_EINSTELLUNGEN = {
     "strompreis_eur_kwh": "0.30",
     "einspeisetarif_eur_kwh": "0.08",
-    "farbschema": "nacht",
+    "farbschema": "himmel",
     "farben": "",          # leer = Farben des gewählten Schemas
     "einrichtung_fertig": "0",
 }

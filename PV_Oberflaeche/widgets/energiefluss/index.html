@@ -5,53 +5,64 @@
   <title>Energiefluss</title>
   <script src="/widgets/pv-widget.js"></script>
   <style>
-    body { display:flex; align-items:center; justify-content:center; padding:0 8px 8px; }
-    svg { width:100%; height:100%; max-height:100%; }
-    .wert { font-family:"JetBrains Mono", ui-monospace, monospace; font-size:12px; font-weight:600; fill:var(--text); }
-    .name { font-size:10.5px; fill:var(--text2); }
+    body { display:flex; align-items:center; justify-content:center; padding:0 10px 10px; }
+    svg { width:100%; height:100%; }
+    text { font-family:var(--schrift); }
+    .wert { font-size:19px; font-weight:800; letter-spacing:-.02em; }
+    .name { font-size:14px; fill:var(--text2); }
   </style>
 </head>
 <body>
-  <svg viewBox="0 0 320 140" id="bild" aria-label="Energiefluss"></svg>
+  <svg viewBox="0 0 460 232" id="bild" aria-label="Energiefluss"></svg>
   <script>
-    // Vier Knoten um einen Mittelpunkt. Punkte laufen entlang der Linien:
+    // Der Wechselrichter in der Mitte verteilt den Strom. Punkte laufen entlang der Linien:
     // schneller bei mehr Leistung, Richtung = Richtung des Stroms.
-    const MITTE = { x: 160, y: 70 };
+    const MITTE = { x: 230, y: 116 };
+    const R = 30;
     const KNOTEN = {
-      pv:   { x: 160, y: 18,  farbe: "pv",        name: "PV" },
-      netz: { x: 72,  y: 70,  farbe: "netzbezug", name: "Netz" },
-      haus: { x: 248, y: 70,  farbe: "haus",      name: "Haus" },
-      akku: { x: 160, y: 122, farbe: "batterie",  name: "Batterie" },
+      pv:   { x: 230, y: 33,  farbe: "pv",        name: "PV",       lx: 270, ly: 39,  anker: "start" },
+      akku: { x: 58,  y: 116, farbe: "batterie",  name: "Batterie", lx: 58,  ly: 168, anker: "middle" },
+      netz: { x: 402, y: 116, farbe: "netzbezug", name: "Netz",     lx: 402, ly: 168, anker: "middle" },
+      haus: { x: 230, y: 199, farbe: "haus",      name: "Haus",     lx: 270, ly: 205, anker: "start" },
     };
     const svg = document.getElementById("bild");
     const ns = "http://www.w3.org/2000/svg";
-    const el = (tag, attr) => { const e = document.createElementNS(ns, tag); for (const k in attr) e.setAttribute(k, attr[k]); svg.append(e); return e; };
+    const el = (tag, attr, eltern = svg) => { const e = document.createElementNS(ns, tag); for (const k in attr) e.setAttribute(k, attr[k]); eltern.append(e); return e; };
 
-    const linien = {}, punkte = {}, werte = {};
+    // Linien vom Rand des Kreises bis zum Rand des Wechselrichters
+    const linien = {};
     for (const [id, k] of Object.entries(KNOTEN)) {
-      linien[id] = el("line", { x1: k.x, y1: k.y, x2: MITTE.x, y2: MITTE.y, "stroke-width": 2, "stroke-linecap": "round" });
-      punkte[id] = [0, 0.33, 0.66].map((t) => ({ t, kreis: el("circle", { r: 2.6 }) }));
+      const dx = MITTE.x - k.x, dy = MITTE.y - k.y, l = Math.hypot(dx, dy);
+      const ende = id === "pv" || id === "haus" ? 23 : 50;
+      linien[id] = el("line", { x1: k.x + dx / l * (R + 6), y1: k.y + dy / l * (R + 6), x2: MITTE.x - dx / l * ende, y2: MITTE.y - dy / l * ende,
+                                "stroke-width": 4, "stroke-linecap": "round", "stroke-dasharray": "0.1 11" });
     }
-    el("circle", { cx: MITTE.x, cy: MITTE.y, r: 3.5, fill: "var(--text2)" });
+    const wr = el("rect", { x: MITTE.x - 44, y: MITTE.y - 19, width: 88, height: 38, rx: 13 });
+    const wrText = el("text", { x: MITTE.x, y: MITTE.y + 5, "text-anchor": "middle", "font-size": 13.5, "font-weight": 700 });
+    wrText.textContent = "Wechselr.";
+    const werte = {}, namen = {};
     for (const [id, k] of Object.entries(KNOTEN)) {
-      k.kreis = el("circle", { cx: k.x, cy: k.y, r: 9 });
-      const rechts = id !== "netz";
-      const tx = id === "netz" ? k.x - 14 : k.x + 16;
-      const anker = rechts ? "start" : "end";
-      el("text", { x: tx, y: k.y - 2, class: "name", "text-anchor": anker }).textContent = k.name;
-      werte[id] = el("text", { x: tx, y: k.y + 11, class: "wert", "text-anchor": anker });
+      k.kreis = el("circle", { cx: k.x, cy: k.y, r: R, "stroke-width": 3 });
+      werte[id] = el("text", { x: k.x, y: k.y + 7, class: "wert", "text-anchor": "middle" });
+      namen[id] = el("text", { x: k.lx, y: k.ly, class: "name", "text-anchor": k.anker });
+      namen[id].textContent = k.name;
     }
 
-    // Leistung je Verbindung: positiv = fließt zur Mitte, negativ = von der Mitte weg
+    // Leistung je Verbindung: positiv = fließt zum Wechselrichter, negativ = von ihm weg
     let fluss = { pv: 0, netz: 0, haus: 0, akku: 0 };
+    const farbeVon = (id) => PV.farbe(id === "netz" && fluss.netz < 0 ? "einspeisung" : KNOTEN[id].farbe);
 
     function farbenSetzen() {
-      for (const [id, k] of Object.entries(KNOTEN)) {
-        const f = id === "netz" && fluss.netz < 0 ? PV.farbe("einspeisung") : PV.farbe(k.farbe);
-        k.kreis.setAttribute("fill", f);
+      const kachel = PV.farbe("kachel"), text = PV.farbe("text");
+      wr.setAttribute("fill", text);
+      wrText.setAttribute("fill", kachel);
+      for (const id of Object.keys(KNOTEN)) {
+        const f = farbeVon(id), aktiv = Math.abs(fluss[id]) > 20;
+        KNOTEN[id].kreis.setAttribute("fill", kachel);
+        KNOTEN[id].kreis.setAttribute("stroke", f);
+        werte[id].setAttribute("fill", f);
         linien[id].setAttribute("stroke", f);
-        linien[id].setAttribute("stroke-opacity", Math.abs(fluss[id]) > 20 ? 0.55 : 0.15);
-        punkte[id].forEach((p) => p.kreis.setAttribute("fill", f));
+        linien[id].setAttribute("stroke-opacity", aktiv ? 1 : 0.25);
       }
     }
     PV.beiFarben(farbenSetzen);
@@ -59,26 +70,29 @@
     PV.alle(10, async () => {
       const l = await PV.api("/live");
       fluss = { pv: l.pv_w, netz: l.netz_w, haus: -l.haus_w, akku: l.akku_w };
-      werte.pv.textContent = PV.kw(l.pv_w);
-      werte.haus.textContent = PV.kw(l.haus_w);
-      werte.netz.textContent = (l.netz_w < 0 ? "−" : "+") + PV.kw(l.netz_w);
-      werte.akku.textContent = `${PV.kw(l.akku_w)} · ${PV.zahl(l.soc_prozent, 0)} %`;
+      const kw = (w) => PV.zahl(Math.abs(w) / 1000, 1);
+      werte.pv.textContent = kw(l.pv_w);
+      werte.haus.textContent = kw(l.haus_w);
+      werte.netz.textContent = kw(l.netz_w);
+      werte.akku.textContent = kw(l.akku_w);
+      namen.netz.textContent = Math.abs(l.netz_w) < 20 ? "Netz" : l.netz_w < 0 ? "Einspeisung" : "Netzbezug";
+      namen.akku.textContent = `Batterie · ${PV.zahl(l.soc_prozent ?? 0, 0)} %`;
+      namen.haus.textContent = "Haus · kW";
+      namen.pv.textContent = "PV · kW";
       farbenSetzen();
     });
 
+    // Punkte wandern: die Strichlücken werden verschoben, Tempo nach Leistung
+    const versatz = { pv: 0, netz: 0, haus: 0, akku: 0 };
     let zuletzt = performance.now();
     function animieren(jetzt) {
-      const dt = (jetzt - zuletzt) / 1000; zuletzt = jetzt;
-      for (const [id, k] of Object.entries(KNOTEN)) {
-        const p = fluss[id], aktiv = Math.abs(p) > 20;
-        const tempo = 0.25 + Math.min(Math.abs(p), 8000) / 6000;   // Durchläufe pro Sekunde
-        for (const punkt of punkte[id]) {
-          punkt.t = (punkt.t + dt * tempo) % 1;
-          const s = p >= 0 ? punkt.t : 1 - punkt.t;                 // 0 = am Knoten, 1 = Mitte
-          punkt.kreis.setAttribute("cx", k.x + (MITTE.x - k.x) * s);
-          punkt.kreis.setAttribute("cy", k.y + (MITTE.y - k.y) * s);
-          punkt.kreis.setAttribute("opacity", aktiv ? 1 : 0);
-        }
+      const dt = Math.min(0.1, (jetzt - zuletzt) / 1000); zuletzt = jetzt;
+      for (const id of Object.keys(KNOTEN)) {
+        const p = fluss[id];
+        if (Math.abs(p) <= 20) continue;
+        const tempo = 10 + Math.min(Math.abs(p), 8000) / 120;      // Pixel pro Sekunde
+        versatz[id] -= Math.sign(p) * tempo * dt;                    // + = zum Wechselrichter hin
+        linien[id].setAttribute("stroke-dashoffset", versatz[id].toFixed(2));
       }
       requestAnimationFrame(animieren);
     }

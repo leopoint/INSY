@@ -1,0 +1,13 @@
+{
+  "name": "Sonnenbogen",
+  "beschreibung": "Die Sonne auf ihrem echten Tagesbogen, darunter die Erzeugung von heute und ein Satz, was gerade passiert.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "rahmenlos": true,
+  "breite": 12,
+  "hoehe": 3,
+  "min_breite": 6,
+  "min_hoehe": 2,
+  "x": 0,
+  "y": 0
+}
