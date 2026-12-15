@@ -9,7 +9,6 @@ Regeln:
 - Eine eingespielte Datei wird nie mehr geändert. Jede Änderung ist eine neue Datei mit der nächsten Nummer,
   z. B. `002_preise_mit_gueltigkeit.sql`.
 - Befehle werden mit `;` getrennt. Kommentare mit `--` sind erlaubt.
-- Vor einer Migration auf dem Server ein Backup machen (siehe README, Abschnitt Backup).
 - Starten Sammler und API gleichzeitig, spielt nur einer die Dateien ein (Sperre `GET_LOCK` in MariaDB).
 
 Nachsehen, welche Migrationen eingespielt sind:

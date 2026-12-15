@@ -89,16 +89,6 @@ Die Datei `.env` erklärt jeden Eintrag. Wichtig: Das Datenbank-Passwort gilt ab
 
 Mit einem echten Wechselrichter: Der ist meist nur im Heimnetz erreichbar. Dann läuft nur der Sammler zu Hause (z. B. auf einem Raspberry Pi mit `python backend/sammler.py` und `PV_DATENBANK` auf den Server), alles andere bleibt auf dem Server. Dafür muss in `server/docker-compose.server.yml` der Datenbank-Port 3306 wieder freigegeben werden, am besten nur für die eigene IP-Adresse.
 
-## Backup
-
-Der Container `backup` sichert die Datenbank jede Nacht um 3 Uhr in den Ordner `backups/` und behält die letzten 14 Sicherungen (`PV_BACKUP_ANZAHL`). Für echte Sicherheit die Dateien zusätzlich auf einen anderen Rechner kopieren.
-
-```bash
-docker compose run --rm backup jetzt                                        # sofort sichern
-docker compose run --rm backup zurueck sonnenstand_2026-12-15_0300.sql.gz   # zurückspielen
-docker compose restart sammler api
-```
-
 ## Datenbank ändern
 
 Die Tabellen entstehen aus nummerierten Dateien in `datenbank/migrationen/`. Beim Start spielen Sammler oder API fehlende Dateien automatisch ein und merken sich das in der Tabelle `schema_version`. Eine neue Spalte ist deshalb eine neue Datei (`002_….sql`), eine eingespielte Datei wird nie mehr geändert. Details in `datenbank/README.md`.
