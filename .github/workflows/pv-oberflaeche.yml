@@ -19,7 +19,7 @@ jobs:
         working-directory: PV_Oberflaeche
     services:
       mariadb:
-        image: mariadb:11
+        image: mariadb:11.8
         env:
           MARIADB_ROOT_PASSWORD: test
           MARIADB_DATABASE: test

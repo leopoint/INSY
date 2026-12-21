@@ -4,6 +4,8 @@ Ein selbst gehostetes Dashboard für PV-Anlagen aus frei bearbeitbaren Widgets. 
 
 Zielgruppe: junge Entwickler und Technikinteressierte, die ihre PV-Daten verstehen und frei weiterverwenden wollen.
 
+**Kurz erklärt:** [UEBERSICHT.md](UEBERSICHT.md) beschreibt das ganze Projekt auf wenigen Seiten.
+
 ![Dashboard im Design Himmel](bilder/dashboard_himmel.png)
 
 ## Sofort ausprobieren
@@ -44,6 +46,8 @@ Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 | `PV_DATENBANK` | `mysql://pv:pv@localhost:3306/pv` | MariaDB-Server, kann auf einem anderen Rechner laufen. Oder eine Datei: `sqlite:///daten/pv.db` |
 | `PV_ZEITZONE` | `Europe/Vienna` | Ortszeit der Anlage |
 | `PV_PORT` | `8000` | Port von `start.py` |
+| `PV_HOST` | `127.0.0.1` | Wer `start.py` erreicht: nur dieser Rechner. `0.0.0.0` öffnet es fürs ganze Netzwerk |
+| `PV_FREIGABE` | `127.0.0.1` | Dasselbe für die Oberfläche in Docker. Datenbank und API bleiben immer nur lokal |
 | `PV_OBERFLAECHE` | `frontend/` | `0` heißt: die API liefert keine Oberfläche aus (die kommt dann von einem eigenen Webserver) |
 | `PV_ENTWICKLER` | `1` | `0` schaltet das Speichern im Entwicklermodus ab (wenn das Dashboard aus dem Internet erreichbar ist) |
 
@@ -122,7 +126,7 @@ pytest                                                   # nur SQLite
 PV_TEST_MARIADB=mysql://root:test@localhost:3307/test pytest   # beide Datenbanken
 ```
 
-Achtung: Die Datenbank in `PV_TEST_MARIADB` wird vor jedem Test geleert, also nie die echte angeben. Eine leere zum Testen startet `docker run -d -p 3307:3306 -e MARIADB_ROOT_PASSWORD=test -e MARIADB_DATABASE=test mariadb:11`.
+Achtung: Die Datenbank in `PV_TEST_MARIADB` wird vor jedem Test geleert, also nie die echte angeben. Eine leere zum Testen startet `docker run -d -p 3307:3306 -e MARIADB_ROOT_PASSWORD=test -e MARIADB_DATABASE=test mariadb:11.8` (läuft dort schon eine Datenbank auf 3307, einen anderen Port nehmen).
 
 | Datei | Prüft |
 | --- | --- |

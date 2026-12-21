@@ -15,7 +15,7 @@
 # den Vertrag in backend/datenquellen/. Deshalb lässt sich jeder Teil austauschen.
 services:
   db:
-    image: mariadb:11
+    image: mariadb:11.8               # feste Version: 11.8 wird bis Juni 2028 gepflegt
     environment:
       MARIADB_USER: pv
       MARIADB_PASSWORD: pv
@@ -23,7 +23,8 @@ services:
       MARIADB_RANDOM_ROOT_PASSWORD: "1"
       TZ: ${PV_ZEITZONE:-Europe/Vienna}
     ports:
-      - "${PV_DB_PORT:-3306}:3306"  # auch für eigene Programme (z. B. HeidiSQL, DBeaver) erreichbar
+      # Nur von diesem Rechner erreichbar (127.0.0.1), z. B. für HeidiSQL oder DBeaver. Ohne 127.0.0.1 käme jeder im Netzwerk mit pv/pv hinein.
+      - "127.0.0.1:${PV_DB_PORT:-3306}:3306"
     volumes:
       - mariadaten:/var/lib/mysql
     healthcheck:
@@ -58,7 +59,7 @@ services:
       PV_OBERFLAECHE: "0"           # die Oberfläche liefert ihr eigener Webserver aus
       PV_ZEITZONE: ${PV_ZEITZONE:-Europe/Vienna}
     ports:
-      - "8001:8000"                 # API direkt, z. B. für eigene Skripte
+      - "127.0.0.1:8001:8000"       # API direkt, z. B. für eigene Skripte (nur von diesem Rechner)
     volumes:
       - ./widgets:/app/widgets      # eigene Widgets bleiben erhalten, auch ohne neuen Build
     restart: unless-stopped
@@ -68,7 +69,7 @@ services:
     depends_on:
       - api
     ports:
-      - "8000:80"
+      - "${PV_FREIGABE:-127.0.0.1}:8000:80"   # PV_FREIGABE=0.0.0.0 in .env: auch vom Handy im selben WLAN erreichbar
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
       - ./oberflaeche/nginx.conf:/etc/nginx/conf.d/default.conf:ro

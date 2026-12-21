@@ -3,6 +3,7 @@
 Diese Datei wird laufend aktualisiert und zeigt den Stand des Projekts.
 
 - **Projekt (Code):** https://github.com/leopoint/INSY/tree/main/PV_Oberflaeche
+- **Kurzüberblick:** https://github.com/leopoint/INSY/blob/main/PV_Oberflaeche/UEBERSICHT.md
 
 ## Stand
 
@@ -35,3 +36,5 @@ Diese Datei wird laufend aktualisiert und zeigt den Stand des Projekts.
 - **21.12.2026** – Zeiten und Energiewerte genauer gemacht. Alle Zeiten werden in Weltzeit gespeichert, damit bei der Umstellung auf Winterzeit keine Stunde verloren geht. Die Energie wird aus den Zählerständen des Wechselrichters berechnet, deshalb fehlt nach einem Ausfall keine Energie mehr. Geprüft: Beim Umrechnen einer bestehenden Datenbank blieben alle 4001 Messwerte erhalten, und der Tagesertrag stimmt mit dem Zähler des Wechselrichters überein (7,65 kWh).
 - **21.12.2026** – Neues Widget „Autarkie“. Es zeigt, wie viel vom Verbrauch die Sonne gedeckt hat und wie viel vom Solarstrom selbst genutzt wurde, für heute, die Woche, den Monat, das Jahr oder einen frei gewählten Zeitraum.
 - **21.12.2026** – Mit dem Testen begonnen. 119 automatische Tests prüfen Datenbank, Wechselrichter-Anbindung, Sammler und API. Jeder Datenbank-Test läuft mit MariaDB und mit SQLite und muss dasselbe Ergebnis liefern. Eigene Tests achten darauf, dass die Teile getrennt bleiben: Sie schlagen an, sobald zum Beispiel die Oberfläche direkt auf die Datenbank zugreifen würde.
+- **21.12.2026** – Datenbank, API und Oberfläche sind beim Start auf dem eigenen PC nur noch von diesem Rechner erreichbar, vorher waren sie im ganzen Netzwerk offen, die Datenbank mit dem Standardpasswort. Wer das Dashboard im WLAN zeigen will, schaltet es mit einer Einstellung frei. Die MariaDB-Version ist fest auf 11.8 gesetzt, die bis Juni 2028 gepflegt wird. Geprüft: Vor der Umstellung der Zeiten auf UTC wurde ein Backup angelegt und in eine leere Datenbank zurückgespielt. Messwerte, Anordnung und Einstellungen waren danach gleich.
+- **21.12.2026** – Kurze Gesamtübersicht über das Projekt geschrieben (UEBERSICHT.md): was es kann, wie die vier Teile zusammenhängen, die wichtigsten Entscheidungen, Ausprobieren und Testen in etwa fünf Minuten Lesezeit.

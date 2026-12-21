@@ -72,6 +72,12 @@ Die wichtigste Tabelle ist `messwert` mit einer Zeile alle 5 Minuten: Leistung, 
 - **Gespartes Geld** = selbst genutzter Solarstrom × Strompreis + eingespeister Strom × Einspeisetarif
 - **Autarkie** = Anteil des Verbrauchs, der nicht aus dem Netz kam
 
+### Drei Entscheidungen, die man erklären können sollte
+
+- **Zeiten in UTC (Weltzeit):** Bei der Umstellung auf Winterzeit gibt es 02:00 bis 03:00 Uhr zweimal. In Ortszeit würde die zweite Stunde die erste überschreiben. Deshalb wird in UTC gespeichert und erst bei der Anzeige in Wiener Zeit umgerechnet.
+- **Nummerierte Datenbank-Änderungen (Migrationen):** Jede Änderung an den Tabellen ist eine eigene Datei (`001_…`, `002_…`). Beim Start werden fehlende automatisch eingespielt. So kommt eine Änderung auch in einer Datenbank an, die schon Daten hat.
+- **Nur lokal erreichbar:** Startet man es am eigenen PC, sind Datenbank und API nur von diesem Rechner aus erreichbar. Auf einem Server ist nur ein Webserver mit HTTPS offen, und Ändern geht nur mit Passwort. Verbrauchsdaten verraten nämlich, wann jemand zu Hause ist.
+
 ## 3. Ausprobieren
 
 Man braucht nur Python 3.12, aber keinen Wechselrichter, kein Docker und keinen Datenbank-Server. Eine eingebaute Demo-Anlage liefert erfundene Werte.

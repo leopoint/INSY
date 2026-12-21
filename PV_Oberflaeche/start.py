@@ -10,6 +10,7 @@ Andere Teile einsetzen über Umgebungsvariablen (Windows: set, sonst export), da
     PV_DATENBANK=mysql://pv:pv@server:3306/pv           MariaDB auf einem anderen Rechner
     PV_DATENBANK=sqlite:///daten/pv.db                  SQLite-Datei statt MariaDB
     PV_PORT=8001                                        anderer Port für die Oberfläche
+    PV_HOST=0.0.0.0                                     auch aus dem Netzwerk erreichbar (Standard: nur dieser Rechner)
 
 Sammler und API laufen hier im selben Prozess, bleiben aber getrennte Teile. Mit Docker hat jeder
 Teil seinen eigenen Container (siehe docker-compose.yml).
@@ -40,4 +41,5 @@ if __name__ == "__main__":
     port = int(os.environ.get("PV_PORT", "8000"))
     threading.Thread(target=sammler.main, daemon=True).start()
     print(f"Oberfläche: http://localhost:{port}   API-Doku: http://localhost:{port}/docs")
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
+    # Standard: nur von diesem Rechner erreichbar. PV_HOST=0.0.0.0 öffnet es fürs ganze Netzwerk (z. B. Handy im WLAN).
+    uvicorn.run(app, host=os.environ.get("PV_HOST", "127.0.0.1"), port=port, log_level="warning")
