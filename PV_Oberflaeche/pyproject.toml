@@ -1,0 +1,17 @@
+[project]
+name = "sonnenstand"
+version = "1.1.0"
+description = "Selbst gehostetes PV-Dashboard aus frei programmierbaren Widgets"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["backend"]
+
+[tool.ruff]
+line-length = 125
+src = ["backend"]
+extend-exclude = ["pv-emulator"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

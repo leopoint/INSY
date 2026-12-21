@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Autarkie</title>
+  <script src="/widgets/pv-widget.js"></script>
+  <style>
+    body { display:flex; flex-direction:column; justify-content:center; gap:7px; }
+    .leiste { display:flex; gap:3px; }
+    .leiste button { padding:4px 9px; }
+    .daten { display:flex; gap:4px; align-items:center; }
+    .daten[hidden] { display:none; }
+    .daten input { flex:1; min-width:0; padding:4px 8px; }
+    .zeile { display:flex; align-items:baseline; gap:8px; }
+    .zeile .gross { font-size:clamp(28px, min(13vw, 22vh), 46px); }
+    b { font-size:12.5px; }
+    .balken { display:flex; gap:2px; height:11px; border-radius:99px; overflow:hidden; margin:3px 0 2px;
+              background:color-mix(in srgb, var(--text) 9%, transparent); }
+    .balken i { width:0; transition:width .6s; }
+    .legende { display:flex; justify-content:space-between; gap:8px; white-space:nowrap; }
+  </style>
+</head>
+<body>
+  <div class="leiste">
+    <button data-zeitraum="tag" class="an">Heute</button>
+    <button data-zeitraum="woche">Woche</button>
+    <button data-zeitraum="monat">Monat</button>
+    <button data-zeitraum="jahr">Jahr</button>
+    <button data-zeitraum="frei" title="Zeitraum selbst wählen" aria-label="Zeitraum selbst wählen">…</button>
+  </div>
+  <div class="daten" hidden>
+    <input type="date" id="von" aria-label="Von"><span class="klein">bis</span><input type="date" id="bis" aria-label="Bis">
+  </div>
+  <div class="zeile"><span class="zahl gross" id="autarkie">–</span><span class="klein">autark</span></div>
+  <div>
+    <b>Dein Verbrauch</b>
+    <div class="balken"><i id="sonne" style="background:var(--pv)"></i><i id="netz" style="background:var(--netzbezug)"></i></div>
+    <div class="legende klein"><span id="sonne-text">&nbsp;</span><span id="netz-text"></span></div>
+  </div>
+  <div>
+    <b>Dein Solarstrom</b>
+    <div class="balken"><i id="selbst" style="background:var(--pv)"></i><i id="verkauft" style="background:var(--einspeisung)"></i></div>
+    <div class="legende klein"><span id="selbst-text">&nbsp;</span><span id="verkauft-text"></span></div>
+  </div>
+  <script>
+    // Autarkie = Anteil des Verbrauchs, der nicht aus dem Netz kam.
+    // Eigenverbrauch = Anteil des Solarstroms, der nicht eingespeist wurde. Beides rechnet die API aus.
+    const el = (id) => document.getElementById(id);
+    const datum = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+    let zeitraum = "tag";
+
+    function grenzen() {
+      if (zeitraum === "frei") return [el("von").value, el("bis").value];
+      const heute = new Date(), start = new Date(heute);
+      if (zeitraum === "woche") start.setDate(heute.getDate() - (heute.getDay() + 6) % 7);   // seit Montag
+      if (zeitraum === "monat") start.setDate(1);
+      if (zeitraum === "jahr") start.setMonth(0, 1);
+      return [datum(start), datum(heute)];
+    }
+
+    function teilen(links, rechts, prozent) {
+      el(links).style.width = `${prozent ?? 0}%`;
+      el(rechts).style.width = prozent == null ? "0" : `${100 - prozent}%`;
+    }
+
+    async function laden() {
+      const [von, bis] = grenzen();
+      if (!von || !bis || bis < von) return;
+      const k = await PV.api(`/kennzahlen?von=${von}&bis=${bis}`);
+      if (grenzen().join() !== [von, bis].join()) return;      // inzwischen wurde ein anderer Zeitraum gewählt
+      const kwh = (wert) => `${PV.zahl(wert, wert < 100 ? 1 : 0)} kWh`;
+      el("autarkie").innerHTML = k.autarkie_prozent == null
+        ? "–" : `${PV.zahl(k.autarkie_prozent, 0)}<span class="einheit">%</span>`;
+      teilen("sonne", "netz", k.autarkie_prozent);
+      teilen("selbst", "verkauft", k.eigenverbrauch_prozent);
+      el("sonne-text").textContent = `Sonne ${kwh(k.eigenverbrauch_kwh)}`;
+      el("netz-text").textContent = `Netz ${kwh(k.bezogen_kwh)}`;
+      el("selbst-text").textContent = `selbst genutzt ${kwh(k.eigenverbrauch_kwh)}`;
+      el("verkauft-text").textContent = `eingespeist ${kwh(k.eingespeist_kwh)}`;
+    }
+
+    const neu = () => laden().then(() => PV.fehler(null), PV.fehler);
+    document.querySelectorAll("[data-zeitraum]").forEach((knopf) => knopf.onclick = () => {
+      if (knopf.dataset.zeitraum === "frei" && !el("von").value) [el("von").value, el("bis").value] = grenzen();
+      zeitraum = knopf.dataset.zeitraum;
+      document.querySelectorAll("[data-zeitraum]").forEach((k) => k.classList.toggle("an", k === knopf));
+      document.querySelector(".daten").hidden = zeitraum !== "frei";
+      neu();
+    });
+    el("von").onchange = el("bis").onchange = neu;
+    PV.alle(60, laden);
+  </script>
+</body>
+</html>

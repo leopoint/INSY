@@ -3,9 +3,9 @@
   "beschreibung": "Ladestand und ob gerade geladen oder entladen wird.",
   "version": "1.0",
   "mitgeliefert": true,
-  "breite": 3,
+  "breite": 2,
   "hoehe": 3,
-  "x": 5,
+  "x": 4,
   "y": 3,
   "min_breite": 2,
   "min_hoehe": 2

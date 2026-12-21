@@ -3,7 +3,7 @@
   "beschreibung": "Wohin der Strom gerade fließt: PV, Haus, Netz und Batterie.",
   "version": "1.0",
   "mitgeliefert": true,
-  "breite": 5,
+  "breite": 4,
   "hoehe": 3,
   "x": 0,
   "y": 3,

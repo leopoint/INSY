@@ -6,6 +6,17 @@ Zielgruppe: junge Entwickler und Technikinteressierte, die ihre PV-Daten versteh
 
 ![Dashboard im Design Himmel](bilder/dashboard_himmel.png)
 
+## Sofort ausprobieren
+
+Ohne Docker, ohne Wechselrichter und ohne Datenbank-Server, nur mit Python 3.12. Eine erfundene Anlage liefert die Werte, gespeichert wird in einer SQLite-Datei:
+
+```bash
+pip install -r requirements.txt
+python start.py --demo
+```
+
+Danach **http://localhost:8000** öffnen.
+
 ## Starten
 
 Am einfachsten mit Docker. Ein Befehl startet alle vier Teile (Datenbank, Sammler, API, Oberfläche), jeden in seinem eigenen Container:
@@ -28,8 +39,11 @@ Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
-| `PV_URL` | `http://localhost:8080` | Wechselrichter bzw. PV-Emulator |
-| `PV_DATENBANK` | `mysql://pv:pv@localhost:3306/pv` | MariaDB-Server (MySQL geht auch), kann auf einem anderen Rechner laufen |
+| `PV_QUELLE` | `fronius` | `fronius` (Wechselrichter oder PV-Emulator) oder `demo` (erfundene Anlage) |
+| `PV_URL` | `http://localhost:8080` | Adresse des Wechselrichters bzw. PV-Emulators |
+| `PV_DATENBANK` | `mysql://pv:pv@localhost:3306/pv` | MariaDB-Server, kann auf einem anderen Rechner laufen. Oder eine Datei: `sqlite:///daten/pv.db` |
+| `PV_ZEITZONE` | `Europe/Vienna` | Ortszeit der Anlage |
+| `PV_PORT` | `8000` | Port von `start.py` |
 | `PV_OBERFLAECHE` | `frontend/` | `0` heißt: die API liefert keine Oberfläche aus (die kommt dann von einem eigenen Webserver) |
 | `PV_ENTWICKLER` | `1` | `0` schaltet das Speichern im Entwicklermodus ab (wenn das Dashboard aus dem Internet erreichbar ist) |
 
@@ -38,28 +52,35 @@ Andere Adressen über Umgebungsvariablen (Windows: `set`, sonst `export`):
 Das Projekt besteht aus vier Teilen, die nur über feste Schnittstellen miteinander reden. Jeder Teil lässt sich deshalb einzeln ändern, neu starten oder austauschen, ohne die anderen anzufassen.
 
 ```
-Wechselrichter / PV-Emulator
-        │  Solar API V1, alle 10 s
+Wechselrichter, PV-Emulator oder Demo-Anlage
+        │  Vertrag „Datenquelle“ (backend/datenquellen/)
         ▼
-   ① Sammler ──── db.py ────▶ ② Datenbank (MariaDB)    ◀──── db.py ──── ③ API (FastAPI)
-                               Tabellen: datenbank/migrationen/            │  HTTP /api/v1 (JSON, CSV)
-                                                                           ▼
-                                    ④ Oberfläche (Svelte, Widgets)   Eigene Skripte, Excel, …
+   ① Sammler ─── Vertrag „Speicher“ ───▶ ② Datenbank ◀─── Vertrag „Speicher“ ─── ③ API (FastAPI)
+                 (backend/speicher/)      MariaDB oder SQLite                         │  HTTP /api/v1 (JSON, CSV)
+                                                                                      ▼
+                                               ④ Oberfläche (Svelte, Widgets)   Eigene Skripte, Excel, …
 ```
 
 | Teil | Ordner | Schnittstelle nach außen | Container |
 | --- | --- | --- | --- |
-| ① Sammler | `backend/sammler.py` | schreibt nur über die Funktionen in `backend/db.py` | `sammler` |
-| ② Datenbank | `datenbank/migrationen/` | 7 Tabellen (siehe ER-Diagramm) als nummerierte Migrationen, nur `db.py` enthält SQL | `db` |
-| ③ API | `backend/api.py` | REST unter `/api/v1/…`, Doku unter `/docs`, liefert auch die Widget-Dateien | `api` (Port 8001) |
+| ① Sammler | `backend/sammler.py`, `backend/datenquellen/` | liest über den Vertrag Datenquelle, schreibt über den Vertrag Speicher | `sammler` |
+| ② Datenbank | `backend/speicher/`, `datenbank/migrationen/` | 8 Tabellen als nummerierte Migrationen, nur `backend/speicher/` enthält SQL | `db` |
+| ③ API | `backend/api/`, `backend/dienste/` (Rechnungen) | REST unter `/api/v1/…`, Doku unter `/docs`, liefert auch die Widget-Dateien | `api` (Port 8001) |
 | ④ Oberfläche | `oberflaeche/` (Quelle), `frontend/` (fertig gebaut), `widgets/` | ruft nur die API über HTTP auf, kennt die Datenbank nicht | `oberflaeche` (Port 8000) |
 
-Was das in der Praxis heißt:
+### Was man austauschen kann
 
-- **Oberfläche ändern:** Nur `oberflaeche/` bearbeiten und neu bauen. Datenbank, Sammler und API laufen weiter. Man könnte die Oberfläche auch komplett durch eine andere ersetzen (z. B. eine Handy-App), solange sie `/api/v1` benutzt.
-- **Datenbank ändern oder umziehen:** Tabellen entstehen aus den nummerierten Dateien in `datenbank/migrationen/` (neue Spalte = neue Datei, siehe `datenbank/README.md`), alle Abfragen in `backend/db.py`. Sammler und API merken davon nichts, solange die Funktionen in `db.py` gleich heißen. Die Adresse kommt aus `PV_DATENBANK`, die Datenbank kann also auf einem eigenen Server liegen.
-- **Anderen Wechselrichter anbinden:** Nur `sammler.py` ändern. API und Oberfläche bleiben gleich.
-- **Einen Teil neu starten:** `docker compose up -d --build api` (oder `sammler`, `oberflaeche`). Die anderen Container laufen weiter.
+| Was | Was man dafür tut | Was gleich bleibt |
+| --- | --- | --- |
+| **Datenbank wechseln** | `PV_DATENBANK=sqlite:///daten/pv.db` statt `mysql://…` | Sammler, API, Oberfläche, Widgets |
+| **Weitere Datenbank anschließen** | Eine Klasse nach `backend/speicher/vertrag.py` schreiben und in `speicher/__init__.py` eintragen | alles andere |
+| **Gerät wechseln** | `PV_QUELLE=demo` statt `fronius` | alles andere |
+| **Weitere Marke anschließen** | Eine Klasse mit drei Methoden nach `backend/datenquellen/vertrag.py` schreiben und in `datenquellen/__init__.py` eintragen | alles andere |
+| **Oberfläche ersetzen** | Eine beliebige andere Oberfläche bauen (z. B. Handy-App), die `/api/v1` benutzt, `PV_OBERFLAECHE` zeigt auf ihren Ordner | Sammler, Datenbank, API |
+
+Beim Wechsel der Datenbank ziehen die alten Messwerte nicht mit um. Der Sammler lädt aber die letzten 14 Tage aus dem Archiv des Wechselrichters nach.
+
+Alle Zeiten werden in UTC gespeichert und erst bei der Ausgabe in Ortszeit umgerechnet (`backend/zeit.py`). So geht bei der Umstellung auf Winterzeit keine Stunde verloren.
 
 | Weitere Dateien | Inhalt |
 | --- | --- |
@@ -91,7 +112,25 @@ Mit einem echten Wechselrichter: Der ist meist nur im Heimnetz erreichbar. Dann 
 
 ## Datenbank ändern
 
-Die Tabellen entstehen aus nummerierten Dateien in `datenbank/migrationen/`. Beim Start spielen Sammler oder API fehlende Dateien automatisch ein und merken sich das in der Tabelle `schema_version`. Eine neue Spalte ist deshalb eine neue Datei (`002_….sql`), eine eingespielte Datei wird nie mehr geändert. Details in `datenbank/README.md`.
+Die Tabellen entstehen aus nummerierten Dateien in `datenbank/migrationen/mariadb/` (für SQLite in `datenbank/migrationen/sqlite/`). Beim Start spielen Sammler oder API fehlende Dateien automatisch ein und merken sich das in der Tabelle `schema_version`. Eine neue Spalte ist deshalb eine neue Datei mit der nächsten Nummer, eine eingespielte Datei wird nie mehr geändert. Details in `datenbank/README.md`.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest                                                   # nur SQLite
+PV_TEST_MARIADB=mysql://root:test@localhost:3307/test pytest   # beide Datenbanken
+```
+
+Achtung: Die Datenbank in `PV_TEST_MARIADB` wird vor jedem Test geleert, also nie die echte angeben. Eine leere zum Testen startet `docker run -d -p 3307:3306 -e MARIADB_ROOT_PASSWORD=test -e MARIADB_DATABASE=test mariadb:11`.
+
+| Datei | Prüft |
+| --- | --- |
+| `tests/test_speicher.py` | Vertrag Speicher: Jeder Test läuft mit SQLite und mit MariaDB und muss dasselbe Ergebnis liefern |
+| `tests/test_datenquellen.py` | Vertrag Datenquelle: Fronius und Demo |
+| `tests/test_sammler.py` | Zählerstände, Lücken, Ausfälle, Zeitumstellung |
+| `tests/test_api.py` | Alle Endpunkte |
+| `tests/test_trennung.py` | Schlägt an, sobald ein Teil eine Abkürzung an den Schnittstellen vorbei nimmt |
 
 ## API (Auszug)
 
@@ -101,6 +140,7 @@ Die Tabellen entstehen aus nummerierten Dateien in `datenbank/migrationen/`. Bei
 | `GET /api/v1/status` | Zustand des Wechselrichters, letzter Kontakt, letzte Ereignisse |
 | `GET /api/v1/messwerte?von=2026-11-30&bis=2026-12-01` | 5-Minuten-Werte eines Zeitraums |
 | `GET /api/v1/ertrag?periode=tag\|monat\|jahr` | Erzeugte kWh je Periode |
+| `GET /api/v1/kennzahlen?von=…&bis=…` | Autarkie, Eigenverbrauch und Ersparnis eines Zeitraums |
 | `GET /api/v1/ersparnis` | Gespartes Geld heute, im Monat, im Jahr |
 | `GET /api/v1/export?von=…&bis=…&format=csv\|json` | Download |
 
@@ -165,4 +205,4 @@ Im Startfenster (später über **Farben**) gibt es drei fertige Farbschemas: Him
 
 ## Verwendete Bibliotheken
 
-FastAPI, Uvicorn, Requests, PyMySQL (Python), MariaDB 11. Auf dem Server: nginx und Caddy (HTTPS). Oberfläche: Svelte 5 mit Vite 6, Code-Editor [CodeMirror 6](https://codemirror.net/). In Widgets: [Chart.js](https://www.chartjs.org/) 4.4.1 (liegt in `widgets/_bibliothek/`, damit alles auch ohne Internet läuft). Alle MIT-Lizenz.
+FastAPI, Uvicorn, Requests, PyMySQL, tzdata (Python), zum Testen pytest, httpx und ruff, MariaDB 11. Auf dem Server: nginx und Caddy (HTTPS). Oberfläche: Svelte 5 mit Vite 6, Code-Editor [CodeMirror 6](https://codemirror.net/). In Widgets: [Chart.js](https://www.chartjs.org/) 4.4.1 (liegt in `widgets/_bibliothek/`, damit alles auch ohne Internet läuft). Alles steht unter freien Lizenzen (meist MIT, BSD oder Apache, MariaDB unter GPL).

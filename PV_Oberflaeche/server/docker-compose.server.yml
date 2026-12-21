@@ -23,7 +23,6 @@ services:
     ports: !reset []
     environment:
       PV_DATENBANK: mysql://pv:${PV_DB_PASSWORT}@db:3306/pv
-      PV_URL: ${PV_URL:-http://emulator:8080}
 
   oberflaeche:
     ports: !reset []

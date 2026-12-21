@@ -1,187 +1,113 @@
-"""Sammler: fragt den Wechselrichter über die Fronius Solar API V1 ab und speichert die Werte.
+"""Sammler: fragt die Datenquelle alle 10 Sekunden ab und speichert die Werte.
 
 Ablauf:
-  1. Beim Start fehlende Tage (Standard: 14) über GetArchiveData nachladen,
-     damit Verlauf und Ertrag sofort etwas zeigen.
-  2. Danach alle 10 s die Live-Endpunkte abfragen:
-     - Original-JSON in `rohantwort` (für "Rohdaten ansehen" und /api/v1/live)
-     - Leistungen ins aktuelle 5-Minuten-Intervall von `messwert`
-     - Energien je Intervall aus der Differenz der Zählerstände
-     - Statuswechsel und Verbindungsabbrüche in `ereignis`
+  1. Beim Start fehlende Tage (Standard: 14) aus dem Archiv des Geräts nachladen, falls es eines hat.
+  2. Danach laufend: Leistungen und Zählerstände ins aktuelle 5-Minuten-Intervall schreiben,
+     Statuswechsel und Verbindungsabbrüche als Ereignis festhalten.
 
-Eigenständiger Teil: läuft ohne API und ohne Oberfläche. Er kennt nur den Wechselrichter
-und die Funktionen in db.py, kein SQL.
+Eigenständiger Teil: läuft ohne API und ohne Oberfläche. Er kennt nur zwei Verträge, die Datenquelle
+(datenquellen/vertrag.py) und den Speicher (speicher/vertrag.py). Welcher Wechselrichter und welche
+Datenbank dahinterstecken, weiß er nicht.
 
-Start:  python backend/sammler.py          (Adresse über PV_URL, Standard http://localhost:8080)
+Start:  python backend/sammler.py      (PV_QUELLE, PV_URL, PV_DATENBANK, siehe README)
 """
 
 import os
 import time
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 
-import requests
-import db
+import zeit
+from datenquellen import Datenquelle, quelle_oeffnen
+from dienste.energiezaehler import Energiezaehler
+from speicher import Speicher, SpeicherFehler, speicher_oeffnen
 
-PV_URL = os.environ.get("PV_URL", "http://localhost:8080").rstrip("/")
 INTERVALL_S = int(os.environ.get("PV_INTERVALL", "10"))
 NACHLADEN_TAGE = int(os.environ.get("PV_NACHLADEN_TAGE", "14"))
-ROH_AUFHEBEN_TAGE = 7
-
-ZUSTAND_TEXT = {
-    "Running": "läuft",
-    "Standby": "Standby (zu wenig Sonne)",
-    "Sleeping": "schläft (Nacht)",
-    "Startup": "startet",
-    "Error": "Fehler",
-    "Idle": "wartet",
-}
-
-
-def jetzt() -> datetime:
-    return datetime.now().replace(microsecond=0)
-
-
-def intervall(t: datetime) -> str:
-    """Rundet einen Zeitpunkt auf den Beginn seines 5-Minuten-Intervalls ab."""
-    return t.replace(minute=t.minute - t.minute % 5, second=0).strftime("%Y-%m-%d %H:%M")
-
-
-def solar_api(pfad: str, **params) -> dict:
-    """Ruft einen Endpunkt der Solar API auf und gibt die ganze Antwort zurück."""
-    antwort = requests.get(f"{PV_URL}/solar_api/v1/{pfad}", params=params, timeout=5)
-    antwort.raise_for_status()
-    return antwort.json()
-
-
-def ereignis(code: int, meldung: str) -> None:
-    db.ereignis_eintragen(jetzt(), code, meldung)
-    print(f"[{jetzt():%H:%M:%S}] Ereignis: {meldung}")
-
-
-def anlage_beschreiben(warten_s: int = 60) -> None:
-    """Liest Modell und Spitzenleistung aus GetInverterInfo und speichert sie bei der Anlage.
-
-    Startet der Wechselrichter (oder Emulator) gleichzeitig mit dem Sammler, wird bis zu
-    `warten_s` Sekunden gewartet, damit das Nachladen danach nicht ins Leere läuft.
-    """
-    ende = time.monotonic() + warten_s
-    while True:
-        try:
-            info = next(iter(solar_api("GetInverterInfo.cgi")["Body"]["Data"].values()))
-            break
-        except Exception as fehler:
-            if time.monotonic() > ende:
-                print("Anlage noch nicht erreichbar:", fehler)
-                return
-            time.sleep(3)
-    db.anlage_beschreiben(info.get("CustomName"), (info.get("PVPower") or 0) / 1000)
-
-
-def nachladen(tage: int = NACHLADEN_TAGE) -> None:
-    """Füllt fehlende 5-Minuten-Werte der letzten Tage aus GetArchiveData auf.
-
-    Das Archiv kennt nur Erzeugung, Bezug und Einspeisung. Der Hausverbrauch wird daraus
-    berechnet (Erzeugung - Einspeisung + Bezug), die Batterie bleibt leer.
-    Bestehende Werte werden nicht überschrieben.
-    """
-    kanaele = ["EnergyReal_WAC_Sum_Produced", "EnergyReal_WAC_Plus_Absolute", "EnergyReal_WAC_Minus_Absolute"]
-    bis = date.today()
-    von = bis - timedelta(days=tage - 1)
-    try:
-        daten = solar_api(
-            "GetArchiveData.cgi", Scope="System", SeriesType="Detail",
-            StartDate=von.isoformat(), EndDate=bis.isoformat(), Channel=kanaele,
-        )
-    except Exception as fehler:
-        print("Nachladen nicht möglich:", fehler)
-        return
-
-    reihen: dict[str, dict[str, float]] = {}
-    start = None
-    for geraet in daten["Body"]["Data"].values():
-        start = datetime.fromisoformat(geraet["Start"]).replace(tzinfo=None)
-        for kanal, inhalt in geraet["Data"].items():
-            for sekunden, wert in inhalt["Values"].items():
-                zeit = intervall(start + timedelta(seconds=int(sekunden)))
-                reihen.setdefault(zeit, {})[kanal] = wert or 0.0
-
-    aktuell = intervall(jetzt())
-    zeilen = []
-    for zeit, w in reihen.items():
-        if zeit >= aktuell:      # laufendes Intervall füllt der Live-Teil
-            continue
-        pv, bezug, einsp = (w.get(k, 0.0) for k in kanaele)
-        zeilen.append((zeit, pv * 12, (pv - einsp + bezug) * 12, (bezug - einsp) * 12, pv, bezug, einsp))
-    db.messwerte_nachtragen(zeilen)
-    print(f"Nachgeladen: {len(zeilen)} Intervalle ({von} bis {bis})")
+ROH_AUFHEBEN = timedelta(days=7)
 
 
 class Sammler:
-    """Merkt sich die Zählerstände am Anfang des laufenden Intervalls."""
-
-    def __init__(self):
-        self.intervall_start: str | None = None
-        self.zaehler_start: tuple[float, float, float] | None = None
+    def __init__(self, quelle: Datenquelle, speicher: Speicher):
+        self.quelle, self.speicher = quelle, speicher
+        self.zaehler = Energiezaehler(speicher)
         self.erreichbar = True
+        self.aufgeraeumt = None
+
+    def ereignis(self, code: int, meldung: str) -> None:
+        self.speicher.ereignis_eintragen(zeit.jetzt(), code, meldung)
+        print(f"[{zeit.in_ortszeit(zeit.jetzt()):%H:%M:%S}] Ereignis: {meldung}")
+
+    def vorbereiten(self, warten_s: int = 60) -> None:
+        """Anlage beschreiben und nachladen. Startet das Gerät gleichzeitig mit uns, wird kurz gewartet."""
+        ende = time.monotonic() + warten_s
+        while True:
+            try:
+                info = self.quelle.anlage()
+                break
+            except Exception as fehler:
+                if time.monotonic() > ende:
+                    print("Anlage noch nicht erreichbar:", fehler)
+                    return
+                time.sleep(3)
+        self.speicher.anlage_beschreiben(info.modell, info.leistung_kwp, self.quelle.adresse)
+        self.nachladen()
+
+    def nachladen(self, tage: int = NACHLADEN_TAGE) -> None:
+        bis = zeit.heute()
+        von = bis - timedelta(days=tage - 1)
+        try:
+            verlauf = self.quelle.verlauf(von, bis)
+        except Exception as fehler:
+            print("Nachladen nicht möglich:", fehler)
+            return
+        laufend = zeit.intervall(zeit.jetzt())   # das laufende Intervall füllt der Live-Teil
+        fertig = [i for i in verlauf if i.zeit < laufend]
+        self.speicher.intervalle_nachtragen(fertig)
+        if fertig:
+            print(f"Archiv gelesen: {len(fertig)} Intervalle ({von} bis {bis}), fehlende nachgetragen")
+        else:
+            print("Diese Quelle hat kein Archiv")
 
     def abfragen(self) -> None:
-        """Eine Abfrage: Live-Werte holen, speichern, Status prüfen."""
-        t = jetzt()
+        """Eine Runde: Werte holen, speichern, Status prüfen."""
         try:
-            fluss = solar_api("GetPowerFlowRealtimeData.fcgi")
-            info = solar_api("GetInverterInfo.cgi")
-            zaehler = solar_api("GetMeterRealtimeData.cgi", Scope="System")
+            m = self.quelle.lesen()
         except Exception as fehler:
             if self.erreichbar:
-                ereignis(-1, "Wechselrichter nicht erreichbar")
+                self.ereignis(-1, "Wechselrichter nicht erreichbar")
             self.erreichbar = False
-            print(f"[{t:%H:%M:%S}] Abfrage fehlgeschlagen: {fehler}")
+            print(f"[{zeit.in_ortszeit(zeit.jetzt()):%H:%M:%S}] Abfrage fehlgeschlagen: {fehler}")
             return
-
-        site = fluss["Body"]["Data"]["Site"]
-        wr = next(iter(fluss["Body"]["Data"]["Inverters"].values()), {})
-        wr_info = next(iter(info["Body"]["Data"].values()), {})
-        meter = next(iter(zaehler["Body"]["Data"].values()), {})
-
-        for endpunkt, inhalt in (("GetPowerFlowRealtimeData.fcgi", fluss), ("GetInverterInfo.cgi", info)):
-            db.rohantwort_speichern(t, endpunkt, inhalt)
-
-        # Status: nur Änderungen werden als Ereignis gespeichert
-        zustand = ZUSTAND_TEXT.get(wr_info.get("InverterState"), wr_info.get("InverterState", "unbekannt"))
-        if wr_info.get("ErrorCode"):
-            zustand = f"Fehler {wr_info['ErrorCode']}"
         if not self.erreichbar:
-            ereignis(0, "Wechselrichter wieder erreichbar")
+            self.ereignis(0, "Wechselrichter wieder erreichbar")
             self.erreichbar = True
-        if db.letzter_zustand() != zustand:
-            ereignis(wr_info.get("StatusCode", 0), zustand)
+        if self.speicher.letzter_zustand() != m.zustand:
+            self.ereignis(m.statuscode, m.zustand)
 
-        # Leistungen ins laufende 5-Minuten-Intervall schreiben (letzter Wert gewinnt)
-        jetzt_intervall = intervall(t)
-        db.leistung_speichern(jetzt_intervall, site.get("P_PV") or 0, -(site.get("P_Load") or 0),
-                              site.get("P_Grid") or 0, site.get("P_Akku") or 0, wr.get("SOC"))
+        intervall = zeit.intervall(m.zeit)
+        self.speicher.messung_speichern(intervall, m, self.zaehler.energie(intervall, m.zaehler))
+        self.speicher.rohantworten_speichern(m.zeit, m.roh)
+        if self.aufgeraeumt != intervall:
+            self.speicher.rohdaten_aufraeumen(m.zeit - ROH_AUFHEBEN)
+            self.aufgeraeumt = intervall
 
-        # Energien: Zählerstand jetzt minus Zählerstand am Intervallanfang
-        stand = (site.get("E_Total") or 0, meter.get("EnergyReal_WAC_Plus_Absolute") or 0,
-                 meter.get("EnergyReal_WAC_Minus_Absolute") or 0)
-        if self.intervall_start != jetzt_intervall:
-            if self.intervall_start and self.zaehler_start:
-                diff = [max(0.0, a - b) for a, b in zip(stand, self.zaehler_start)]
-                db.energie_speichern(self.intervall_start, *diff)
-            self.intervall_start, self.zaehler_start = jetzt_intervall, stand
 
-        # Alte Rohdaten aufräumen
-        db.rohdaten_aufraeumen(t - timedelta(days=ROH_AUFHEBEN_TAGE))
-
-def main() -> None:
-    db.anlegen(PV_URL)
-    print(f"Sammler startet, Wechselrichter: {PV_URL}, alle {INTERVALL_S} s")
-    anlage_beschreiben()
-    nachladen()
-    sammler = Sammler()
+def main(speicher: Speicher | None = None) -> None:
+    speicher = speicher or speicher_oeffnen()
+    try:
+        speicher.anlegen()
+    except SpeicherFehler as fehler:
+        raise SystemExit(str(fehler)) from None
+    quelle = quelle_oeffnen()
+    print(f"Sammler startet, Quelle: {type(quelle).__name__} ({quelle.adresse}), alle {INTERVALL_S} s")
+    sammler = Sammler(quelle, speicher)
+    sammler.vorbereiten()
     while True:
         beginn = time.monotonic()
-        sammler.abfragen()
+        try:
+            sammler.abfragen()
+        except Exception as fehler:   # z. B. Datenbank kurz weg: weiterlaufen, nächste Runde neu versuchen
+            print("Speichern fehlgeschlagen:", fehler)
         time.sleep(max(0.0, INTERVALL_S - (time.monotonic() - beginn)))
 
 

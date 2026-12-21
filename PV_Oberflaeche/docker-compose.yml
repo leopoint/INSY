@@ -1,6 +1,6 @@
 # Vier eigenständige Teile, jeder in seinem eigenen Container:
 #
-#   db           MariaDB-Datenbank               (Tabellen: datenbank/migrationen/)
+#   db           MariaDB-Datenbank               (Tabellen: datenbank/migrationen/mariadb/)
 #   sammler      liest den Wechselrichter, schreibt in die Datenbank
 #   api          REST-API unter /api/v1, liest und schreibt die Datenbank, liefert die Widgets
 #   oberflaeche  Webserver für die fertige Oberfläche (frontend/), leitet /api weiter an die API
@@ -11,7 +11,8 @@
 # Auf einem Server im Internet:     siehe server/ und README, Abschnitt "Auf einem Server betreiben"
 #
 # Die Teile reden nur über feste Schnittstellen miteinander: Oberfläche → API über HTTP (/api/v1),
-# Sammler und API → Datenbank nur über backend/db.py. Deshalb lässt sich jeder Teil austauschen.
+# Sammler und API → Datenbank nur über den Vertrag in backend/speicher/, Sammler → Wechselrichter nur über
+# den Vertrag in backend/datenquellen/. Deshalb lässt sich jeder Teil austauschen.
 services:
   db:
     image: mariadb:11
@@ -38,9 +39,10 @@ services:
         condition: service_healthy
     environment:
       PV_DATENBANK: mysql://pv:pv@db:3306/pv
+      PV_QUELLE: ${PV_QUELLE:-fronius}   # fronius oder demo (eingebaute Beispielanlage, ohne Wechselrichter)
       # Adresse des Wechselrichters bzw. PV-Emulators (vom Container aus gesehen)
       PV_URL: ${PV_URL:-http://host.docker.internal:8080}
-      TZ: ${PV_ZEITZONE:-Europe/Vienna}   # Uhrzeit der Anlage, sonst rechnet der Container in UTC
+      PV_ZEITZONE: ${PV_ZEITZONE:-Europe/Vienna}   # Ortszeit der Anlage, gespeichert wird immer in UTC
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -53,9 +55,8 @@ services:
         condition: service_healthy
     environment:
       PV_DATENBANK: mysql://pv:pv@db:3306/pv
-      PV_URL: ${PV_URL:-http://host.docker.internal:8080}
       PV_OBERFLAECHE: "0"           # die Oberfläche liefert ihr eigener Webserver aus
-      TZ: ${PV_ZEITZONE:-Europe/Vienna}
+      PV_ZEITZONE: ${PV_ZEITZONE:-Europe/Vienna}
     ports:
       - "8001:8000"                 # API direkt, z. B. für eigene Skripte
     volumes:

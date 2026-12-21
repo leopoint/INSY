@@ -1,0 +1,12 @@
+{
+  "name": "Autarkie",
+  "beschreibung": "Wie viel vom Verbrauch die Sonne deckt und wie viel Solarstrom selbst genutzt wird, für jeden Zeitraum.",
+  "version": "1.0",
+  "mitgeliefert": true,
+  "breite": 3,
+  "hoehe": 3,
+  "x": 9,
+  "y": 3,
+  "min_breite": 3,
+  "min_hoehe": 2
+}

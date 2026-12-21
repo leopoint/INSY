@@ -1,30 +1,43 @@
 """Startet alles mit einem Befehl (M8): Sammler im Hintergrund + API-Server mit Oberfläche.
 
-Praktisch zum Entwickeln ohne Docker. Die drei Teile bleiben trotzdem getrennt: sammler.py und
-api.py laufen hier nur im selben Prozess. Mit Docker läuft jeder Teil in seinem eigenen Container
-(siehe docker-compose.yml).
+    python start.py --demo               ohne Datenbank-Server und ohne Wechselrichter ausprobieren
+    python start.py                      MariaDB auf localhost, Wechselrichter/Emulator auf Port 8080
 
-    python start.py                      Wechselrichter/Emulator unter http://localhost:8080
-    set PV_URL=http://192.168.1.50       (Windows) andere Adresse, danach python start.py
-    set PV_DATENBANK=mysql://pv:pv@server:3306/pv       andere Datenbank (Standard: localhost)
+Andere Teile einsetzen über Umgebungsvariablen (Windows: set, sonst export), danach python start.py:
 
-Voraussetzung: ein laufender MariaDB-Server, am einfachsten mit  docker compose up -d db
+    PV_URL=http://192.168.1.50                          Adresse des Wechselrichters
+    PV_QUELLE=fronius | demo                            welche Datenquelle
+    PV_DATENBANK=mysql://pv:pv@server:3306/pv           MariaDB auf einem anderen Rechner
+    PV_DATENBANK=sqlite:///daten/pv.db                  SQLite-Datei statt MariaDB
+    PV_PORT=8001                                        anderer Port für die Oberfläche
 
-Danach im Browser: http://localhost:8000  (API-Doku: http://localhost:8000/docs)
+Sammler und API laufen hier im selben Prozess, bleiben aber getrennte Teile. Mit Docker hat jeder
+Teil seinen eigenen Container (siehe docker-compose.yml).
 """
 
+import os
 import sys
 import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "backend"))
 
-import uvicorn  # noqa: E402
-
-import api  # noqa: E402  (legt beim Import die Tabellen an)
-import sammler  # noqa: E402
-
 if __name__ == "__main__":
+    if "--demo" in sys.argv:
+        os.environ.setdefault("PV_QUELLE", "demo")
+        os.environ.setdefault("PV_DATENBANK", "sqlite:///daten/demo.db")
+
+    import uvicorn
+
+    import sammler
+    from api import app
+    from speicher import SpeicherFehler
+
+    try:
+        app.state.speicher.anlegen()
+    except SpeicherFehler as fehler:
+        raise SystemExit(str(fehler)) from None
+    port = int(os.environ.get("PV_PORT", "8000"))
     threading.Thread(target=sammler.main, daemon=True).start()
-    print("Oberfläche: http://localhost:8000   API-Doku: http://localhost:8000/docs")
-    uvicorn.run(api.app, host="0.0.0.0", port=8000, log_level="warning")
+    print(f"Oberfläche: http://localhost:{port}   API-Doku: http://localhost:{port}/docs")
+    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")

@@ -85,7 +85,7 @@
   }
 
   // ---------------------------------------------------------------- Daten der API zum Anklicken
-  const ENDPUNKTE = ["/live", "/status", "/ersparnis", "/anlage", "/ertrag?periode=tag&anzahl=7", "/messwerte"];
+  const ENDPUNKTE = ["/live", "/status", "/kennzahlen", "/ersparnis", "/anlage", "/ertrag?periode=tag&anzahl=7", "/messwerte"];
   let endpunkt = $state("/live");
   let beispiel = $state(null);
 

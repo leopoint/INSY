@@ -130,6 +130,8 @@
     const b = document.body;
     if (!b) return;
     b.style.zoom = gross === 1 ? "" : String(gross);
+    // Zentrierter Inhalt, der zu hoch ist, ragt oben hinaus und fehlt dann in scrollHeight. "safe" verhindert das.
+    if (getComputedStyle(b).justifyContent === "center") b.style.justifyContent = "safe center";
     const hoehe = document.documentElement.clientHeight, breite = document.documentElement.clientWidth;
     const faktor = Math.min(1, hoehe / (b.scrollHeight * gross), breite / (b.scrollWidth * gross));
     if (faktor < 0.99) b.style.zoom = (gross * Math.max(0.45, faktor - 0.01)).toFixed(3);

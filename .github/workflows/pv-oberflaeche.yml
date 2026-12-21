@@ -1,0 +1,58 @@
+# Prüft bei jeder Änderung an der PV-Oberfläche den Code-Stil und führt alle Tests mit beiden Datenbanken aus.
+name: PV-Oberfläche testen
+
+on:
+  push:
+    branches: [main]
+    paths: ["PV_Oberflaeche/**", ".github/workflows/pv-oberflaeche.yml"]
+  pull_request:
+    paths: ["PV_Oberflaeche/**", ".github/workflows/pv-oberflaeche.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: PV_Oberflaeche
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: test
+          MARIADB_DATABASE: test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=3s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: PV_Oberflaeche/requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest
+        env:
+          PV_TEST_MARIADB: mysql://root:test@127.0.0.1:3306/test
+
+  oberflaeche:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: PV_Oberflaeche/oberflaeche
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: PV_Oberflaeche/oberflaeche/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      # frontend/ wird mit hochgeladen. Hier fällt auf, wenn jemand das Bauen vergessen hat.
+      - run: git diff --exit-code --stat -- ../frontend

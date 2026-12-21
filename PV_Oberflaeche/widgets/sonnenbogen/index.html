@@ -124,7 +124,7 @@
         ${tag ? `<text x="${sx}" y="${sy - r - 10}" text-anchor="middle" font-size="13" font-weight="700" fill="${text}">${uhr(jetzt)}</text>` : ""}
         <text x="${x0}" y="${unten + 18}" font-size="12.5" fill="${text2}">${uhr(s.auf)} Aufgang</text>
         <text x="${x1}" y="${unten + 18}" font-size="12.5" fill="${text2}" text-anchor="end">${uhr(s.unter)} Untergang</text>
-        ${!tag ? `<text x="${(x0 + x1) / 2}" y="${unten - 12}" font-size="13" fill="${text2}" text-anchor="middle">${t < 0 ? "Die Sonne ist noch nicht aufgegangen" : "Die Sonne ist untergegangen"}</text>` : ""}`;
+        ${!tag && x1 - x0 > 480 ? `<text x="${(x0 + x1) / 2}" y="${unten + 18}" font-size="12.5" fill="${text2}" text-anchor="middle">${t < 0 ? "Die Sonne ist noch nicht aufgegangen" : "Die Sonne ist untergegangen"}</text>` : ""}`;
     }
 
     function anzeigen() {
